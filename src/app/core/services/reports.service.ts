@@ -94,6 +94,20 @@ export class ReportsService {
       .pipe(tap((groups) => this._groups.set(groups)));
   }
 
+  /**
+   * Czyści stan listy po wylogowaniu (D9), żeby następny użytkownik nie zobaczył cudzych danych.
+   * Trwającego wgrywania nie przerywa – `uploadState` zostaje do jego końca.
+   */
+  clear(): void {
+    this._reports.set([]);
+    this._totalCount.set(0);
+    this._loading.set(false);
+    this._error.set(null);
+    this._groups.set([]);
+    this._uploadError.set(null);
+    this._uploadedCount.set(null);
+  }
+
   /** Szczegóły odczytanej treści jednego sprawozdania. */
   get(id: string): Observable<ReportDetails> {
     return this.http.get<ReportDetails>(this.reportUrl(id));

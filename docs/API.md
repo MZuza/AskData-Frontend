@@ -114,7 +114,7 @@ Frontend sprawdza reguły hasła przed wysłaniem: `passwordRuleViolations()` + 
 
 Konta w dev (seeder `AccountsSeeder`): `admin@admin.com` / `Admin123!` (Admin), `Uzytkownik@test1.com` / `Uzytkownik1` (User).
 
-**Mock** (`core/mocks`): `sign-in`, `register`, `me` z tymi samymi kontami, kodami, statusami i angielskimi komunikatami co backend; token to dowolny string, `expiresAt` w sekundach (`MOCK_API_CONFIG.tokenLifetimeMinutes`, domyślnie 60). `MOCK_API_CONFIG.requireAuth` (domyślnie `false`, do czasu `AuthService` i interceptora) – gdy `true`, wszystko poza `sign-in` / `register` bez `Bearer <ważny token>` dostaje `401` bez body. `GET /accounts/me` wymaga tokena zawsze. Konta zarejestrowane w mocku znikają po odświeżeniu strony.
+**Mock** (`core/mocks`): `sign-in`, `register`, `me` z tymi samymi kontami, kodami, statusami i angielskimi komunikatami co backend; token to string `mock.<userId>.<expiresAt>.<n>` (niesie właściciela i ważność jak podpisany JWT, więc sesja przetrwa odświeżenie strony mimo nowego `MockDb`), `expiresAt` w sekundach (`MOCK_API_CONFIG.tokenLifetimeMinutes`, domyślnie 60). `MOCK_API_CONFIG.requireAuth` (domyślnie `true`, testy mocka podają własną konfigurację) – wszystko poza `sign-in` / `register` bez `Bearer <ważny token>` dostaje `401` bez body. `GET /accounts/me` wymaga tokena zawsze. Konta zarejestrowane w mocku znikają po odświeżeniu strony.
 
 Health (anonimowe): `GET /health/live` → `{ "status": "live" }`, `GET /health/ready` → `{ "status": "ready" }`.
 

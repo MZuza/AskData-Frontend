@@ -10,7 +10,8 @@ export interface MockApiConfig {
   /**
    * `true` = jak backend: endpointy poza `sign-in` / `register` bez nagłówka
    * `Authorization: Bearer <ważny token>` dostają `401` bez body.
-   * Domyślnie `false`, dopóki aplikacja nie ma `AuthService` i interceptora (1b.3–1b.4).
+   * Domyślnie `true` (aplikacja ma `AuthService` i `authInterceptor`); testy mocka podają
+   * własną konfigurację.
    * `GET /accounts/me` wymaga tokena zawsze (bez niego nie wiadomo, kim jest użytkownik).
    */
   requireAuth: boolean;
@@ -22,6 +23,6 @@ export const MOCK_API_CONFIG = new InjectionToken<MockApiConfig>('MOCK_API_CONFI
     latencyMs: 400,
     processingMs: 5000,
     tokenLifetimeMinutes: 60,
-    requireAuth: false,
+    requireAuth: true,
   }),
 });

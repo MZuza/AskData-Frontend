@@ -30,6 +30,7 @@ import {
   ReportStatus,
   SimilarityQuery,
   ValidationProblemDetails,
+  isEmailAddress,
 } from '../models';
 import { MOCK_API_CONFIG, MockApiConfig } from './mock-api.config';
 import { MockDb } from './mock-db';
@@ -189,12 +190,6 @@ function validateEmail(email: string): MockResult | null {
   return isEmailAddress(email)
     ? null
     : error(400, 'email', "'Email' is not a valid email address.");
-}
-
-/** Jak `EmailAddress()` z FluentValidation: jedna `@`, nie na początku i nie na końcu. */
-function isEmailAddress(value: string): boolean {
-  const at = value.indexOf('@');
-  return at > 0 && at !== value.length - 1 && at === value.lastIndexOf('@');
 }
 
 function upload(req: HttpRequest<unknown>, db: MockDb): MockResult {

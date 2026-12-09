@@ -49,8 +49,6 @@ export class MockDb {
   private readonly accounts = new Map<string, MockAccount>(
     seedAccounts().map((account) => [account.id, account]),
   );
-  /** Wydane tokeny → właściciel i koniec ważności (sekundy Unix). */
-  private readonly tokens = new Map<string, { userId: string; expiresAt: number }>();
   private nextUserId = 100;
   private nextTokenId = 1;
 
@@ -61,8 +59,9 @@ export class MockDb {
       return null;
     }
     const expiresAt = Math.floor(Date.now() / 1000) + this.config.tokenLifetimeMinutes * 60;
-    const accessToken = `mock.${account.id}.${this.nextTokenId++}`;
-    this.tokens.set(accessToken, { userId: account.id, expiresAt });
+    // Token niesie właściciela i ważność (jak podpisany JWT) – działa także po odświeżeniu
+    // strony, gdy `MockDb` powstaje od nowa, a token zostaje w `sessionStorage`.
+    const accessToken = `mock.${account.id}.${expiresAt}.${this.nextTokenId++}`;
     return {
       accessToken,
       expiresAt,
@@ -114,11 +113,15 @@ export class MockDb {
     if (scheme?.toLowerCase() !== 'bearer' || !token || rest.length) {
       return null;
     }
-    const issued = this.tokens.get(token);
-    if (!issued || Date.now() / 1000 >= issued.expiresAt + TOKEN_CLOCK_SKEW_S) {
+    const [prefix, userId, expiresAt, serial, ...extra] = token.split('.');
+    const expires = Number(expiresAt);
+    if (prefix !== 'mock' || !userId || !serial || extra.length || !Number.isFinite(expires)) {
       return null;
     }
-    return this.account(issued.userId);
+    if (Date.now() / 1000 >= expires + TOKEN_CLOCK_SKEW_S) {
+      return null;
+    }
+    return this.account(userId);
   }
 
   /** `GET /accounts/me` (`AccountDto`) – bez hasła. */

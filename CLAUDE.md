@@ -26,6 +26,7 @@ npm run build    # build produkcyjny (sprawdza budżety: initial 500 kB, styl ko
 ```
 src/app/
 ├── core/
+│   ├── auth/       # interceptor JWT, guardy, returnUrl, walidatory formularzy
 │   ├── models/     # typy danych (Report, ChatMessage, Source…) – zgodne z docs/API.md
 │   ├── services/   # komunikacja z API, stan w signals
 │   ├── mocks/      # interceptor z fikcyjnym API (environment.useMocks)

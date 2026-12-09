@@ -139,6 +139,25 @@ describe('ReportsService', () => {
     expect(service.completedUploads()).toBe(0);
   });
 
+  it('clear czyści listę i grupy, ale nie przerywa trwającego wgrywania (D9)', () => {
+    loadList('r1', 'r2');
+    service.loadGroups().subscribe();
+    http.expectOne(`${base}/groups`).flush(['L1']);
+    service.startUpload([new File(['%PDF-1.4'], 'a.pdf')]);
+    const upload = http.expectOne(base);
+
+    service.clear();
+
+    expect(service.reports()).toEqual([]);
+    expect(service.totalCount()).toBe(0);
+    expect(service.groups()).toEqual([]);
+    expect(service.error()).toBeNull();
+    expect(upload.cancelled).toBe(false);
+    expect(service.uploadState()).toEqual({ count: 1, percent: 0 });
+    upload.flush([report('a', 'processing')]);
+    expect(service.uploadState()).toBeNull();
+  });
+
   it('remove usuwa sprawozdanie z listy', () => {
     loadList('r1', 'r2');
 

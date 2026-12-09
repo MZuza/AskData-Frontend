@@ -1,0 +1,92 @@
+<section class="card" aria-labelledby="register-title">
+  <h1 id="register-title">Załóż konto</h1>
+  <p class="lead">Po rejestracji zalogujemy Cię automatycznie.</p>
+
+  @if (serverError(); as message) {
+    <app-error-message class="server-error" tabindex="-1" [message]="message" />
+  }
+  @if (accountCreated()) {
+    <p class="notice">
+      <a routerLink="/sign-in" queryParamsHandling="preserve">Przejdź do logowania</a>
+    </p>
+  }
+
+  <form class="form" novalidate [formGroup]="form" (ngSubmit)="submit()">
+    <div class="field">
+      <label for="register-email">E-mail</label>
+      <input
+        id="register-email"
+        type="email"
+        formControlName="email"
+        autocomplete="email"
+        inputmode="email"
+        spellcheck="false"
+        aria-required="true"
+        [attr.aria-invalid]="emailError() ? 'true' : null"
+        [attr.aria-describedby]="emailError() ? 'register-email-error' : null"
+      />
+      @if (emailError(); as error) {
+        <p id="register-email-error" class="field-error">{{ error }}</p>
+      }
+    </div>
+
+    <div class="field">
+      <label for="register-password">Hasło</label>
+      <div class="password">
+        <input
+          id="register-password"
+          [type]="showPassword() ? 'text' : 'password'"
+          formControlName="password"
+          autocomplete="new-password"
+          aria-required="true"
+          [attr.aria-invalid]="passwordError() ? 'true' : null"
+          [attr.aria-describedby]="
+            passwordError()
+              ? 'register-password-hint register-password-error'
+              : 'register-password-hint'
+          "
+        />
+        <button
+          type="button"
+          class="btn"
+          aria-controls="register-password register-confirm"
+          [attr.aria-pressed]="showPassword()"
+          (click)="showPassword.set(!showPassword())"
+        >
+          Pokaż hasło
+        </button>
+      </div>
+      <p id="register-password-hint" class="field-hint">
+        Co najmniej 6 znaków, w tym cyfra i mała litera (a–z).
+      </p>
+      @if (passwordError(); as error) {
+        <p id="register-password-error" class="field-error">{{ error }}</p>
+      }
+    </div>
+
+    <div class="field">
+      <label for="register-confirm">Powtórz hasło</label>
+      <input
+        id="register-confirm"
+        [type]="showPassword() ? 'text' : 'password'"
+        formControlName="confirm"
+        autocomplete="new-password"
+        aria-required="true"
+        [attr.aria-invalid]="confirmError() ? 'true' : null"
+        [attr.aria-describedby]="confirmError() ? 'register-confirm-error' : null"
+      />
+      @if (confirmError(); as error) {
+        <p id="register-confirm-error" class="field-error">{{ error }}</p>
+      }
+    </div>
+
+    <button type="submit" class="btn btn--primary submit" [attr.aria-disabled]="pending() || null">
+      {{ pending() ? 'Tworzenie konta…' : 'Załóż konto' }}
+    </button>
+  </form>
+
+  <p class="alt">
+    Masz już konto?
+    <a routerLink="/sign-in" queryParamsHandling="preserve">Zaloguj się</a>
+  </p>
+</section>

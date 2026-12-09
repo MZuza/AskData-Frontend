@@ -67,3 +67,12 @@ export function passwordRuleViolations(password: string): PasswordRule[] {
   if (!/[a-z]/.test(password)) violations.push('lowercase');
   return violations;
 }
+
+/**
+ * Format e-maila jak `EmailAddress()` z FluentValidation w backendzie: dokładnie jedna `@`,
+ * nie na początku i nie na końcu. Celowo luźny – resztę sprawdza backend.
+ */
+export function isEmailAddress(value: string): boolean {
+  const at = value.indexOf('@');
+  return at > 0 && at !== value.length - 1 && at === value.lastIndexOf('@');
+}

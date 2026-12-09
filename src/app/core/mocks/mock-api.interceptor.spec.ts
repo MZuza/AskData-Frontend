@@ -23,6 +23,7 @@ import {
 import { ReportsService } from '../services/reports.service';
 import { MOCK_API_CONFIG, MockApiConfig } from './mock-api.config';
 import { mockApiInterceptor } from './mock-api.interceptor';
+import { MockDb } from './mock-db';
 
 describe('mockApiInterceptor', () => {
   const api = environment.apiUrl;
@@ -385,6 +386,13 @@ describe('mockApiInterceptor – Accounts', () => {
         expect(err.error).toBeNull();
       }
     });
+  });
+
+  it('token działa po odświeżeniu strony (nowa instancja MockDb), jak podpisany JWT', async () => {
+    setup({ requireAuth: true });
+    const { accessToken } = await signIn('admin@admin.com', 'Admin123!');
+    const reloaded = TestBed.runInInjectionContext(() => new MockDb());
+    expect(reloaded.authenticate(`Bearer ${accessToken}`)?.email).toBe('admin@admin.com');
   });
 
   describe('requireAuth', () => {

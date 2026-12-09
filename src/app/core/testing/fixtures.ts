@@ -1,4 +1,5 @@
-import { PagedResult, Report, ReportDetails, ReportStatus } from '../models';
+import { Account, JsonWebToken, PagedResult, Report, ReportDetails, ReportStatus } from '../models';
+import { AUTH_STORAGE_KEY } from '../services/auth.service';
 
 /** Minimalne sprawozdanie do testów. */
 export function report(id: string, status: ReportStatus = 'ready', group = 'L1'): Report {
@@ -44,4 +45,37 @@ export function details(id: string, overrides: Partial<ReportDetails> = {}): Rep
     flags: { hasResultsAnalysis: true, hasConclusions: true },
     ...overrides,
   };
+}
+
+/** Token z `POST /accounts/sign-in`, domyślnie ważny jeszcze godzinę. */
+export function jwt(overrides: Partial<JsonWebToken> = {}): JsonWebToken {
+  return {
+    accessToken: 'token-1',
+    expiresAt: Math.floor(Date.now() / 1000) + 3600,
+    userId: 'u1',
+    email: 'jan@uczelnia.pl',
+    roles: ['User'],
+    ...overrides,
+  };
+}
+
+/** Odpowiedź `GET /accounts/me` dla tokena z `jwt()`. */
+export function account(overrides: Partial<Account> = {}): Account {
+  return {
+    id: 'u1',
+    email: 'jan@uczelnia.pl',
+    userName: 'JanK',
+    roles: ['User'],
+    createdAt: '2026-11-25T10:00:00Z',
+    ...overrides,
+  };
+}
+
+/**
+ * Zapisuje token w `sessionStorage` tak jak `AuthService` – serwis utworzony później startuje
+ * jako zalogowany. Wywołać przed pierwszym `TestBed.inject(AuthService)`.
+ */
+export function storeSession(token: JsonWebToken = jwt()): JsonWebToken {
+  sessionStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(token));
+  return token;
 }

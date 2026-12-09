@@ -58,6 +58,38 @@
   }
 }
 
+.account {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  margin-left: auto;
+  min-width: 0;
+  color: var(--color-primary-contrast);
+}
+
+.user {
+  max-width: 16rem;
+  overflow: hidden;
+  font-size: 0.875rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.logout {
+  padding: var(--space-1) var(--space-3);
+  border: 1px solid currentColor;
+  border-radius: var(--radius);
+  font: inherit;
+  font-size: 0.875rem;
+  color: inherit;
+  background: transparent;
+  cursor: pointer;
+
+  &:hover {
+    background: rgb(255 255 255 / 0.1);
+  }
+}
+
 @media (max-width: 600px) {
   .header {
     padding: var(--space-3) var(--space-4);

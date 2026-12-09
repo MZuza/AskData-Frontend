@@ -46,17 +46,17 @@ Fakty z backendu (API.md, przegląd 2026-12-09): `sign-in` → `JsonWebToken` (`
       Pliki: `docs/API.md`, `core/models/auth.ts`, `core/models/index.ts`, `core/models/api-error.ts` (+ `.spec.ts`)
 - [x] **1b.2** `integrator-api` – mocki Accounts: `POST /accounts/sign-in` (konta z seedera, zły login → `400 invalid_credentials`), `POST /accounts/register` (`{ userId }`, zajęty e-mail → `400 email_already_in_use`), `GET /accounts/me`. Token mocka z `expiresAt` w sekundach. Flaga w `MOCK_API_CONFIG` `requireAuth`: bez nagłówka `Bearer` pozostałe endpointy → `401` **bez body** (jak JwtBearer).
       Pliki: `core/mocks/mock-db.ts`, `mock-data.ts`, `mock-api.interceptor.ts`, `mock-api.config.ts`, `mock-api.interceptor.spec.ts`
-- [ ] **1b.3** `programista` – `AuthService`: `signIn()`, `register()` (= register, potem drugie żądanie `sign-in` tymi samymi danymi), `signOut()`, `loadMe()`; token w storage (D4, odczyt/zapis w `try/catch`); przy starcie odrzuca token, gdy `expiresAt * 1000 <= Date.now()`; signals `token`, `currentUser` (od razu z `JsonWebToken`: `userId`, `email`, `roles`; `userName` dociągany z `me`), `computed` `isAuthenticated`; wylogowanie po czasie (timer do `expiresAt`, D5).
+- [x] **1b.3** `programista` – `AuthService`: `signIn()`, `register()` (= register, potem drugie żądanie `sign-in` tymi samymi danymi), `signOut()`, `loadMe()`; token w storage (D4, odczyt/zapis w `try/catch`); przy starcie odrzuca token, gdy `expiresAt * 1000 <= Date.now()`; signals `token`, `currentUser` (od razu z `JsonWebToken`: `userId`, `email`, `roles`; `userName` dociągany z `me`), `computed` `isAuthenticated`; wylogowanie po czasie (timer do `expiresAt`, D5).
       Pliki: `core/services/auth.service.ts` (+ `.spec.ts`)
-- [ ] **1b.4** `programista` – `authInterceptor`: nagłówek `Authorization` tylko dla adresów zaczynających się od `environment.apiUrl` i nie dla `sign-in`/`register`; `401` → `signOut()` + przejście na `/sign-in?returnUrl=…`. W `app.config.ts` kolejność `[authInterceptor, ...mockInterceptors]` (mock działa jak backend, więc musi być ostatni). `PdfViewer` pobiera blob przez `HttpClient`, więc dostanie nagłówek bez zmian.
+- [x] **1b.4** `programista` – `authInterceptor`: nagłówek `Authorization` tylko dla adresów zaczynających się od `environment.apiUrl` i nie dla `sign-in`/`register`; `401` → `signOut()` + przejście na `/sign-in?returnUrl=…`. W `app.config.ts` kolejność `[authInterceptor, ...mockInterceptors]` (mock działa jak backend, więc musi być ostatni). `PdfViewer` pobiera blob przez `HttpClient`, więc dostanie nagłówek bez zmian.
       Pliki: `core/auth/auth.interceptor.ts` (+ `.spec.ts`), `app.config.ts`
-- [ ] **1b.5** `programista` – `authGuard` (zalogowany, inaczej `/sign-in?returnUrl=`) i `guestGuard` (zalogowany na `/sign-in` → `/reports`), funkcyjne `CanActivateFn`. Trasy aplikacji pod rodzicem z `canActivateChild` (D2); `sign-in` (i `register`, D3) publiczne, lazy.
+- [x] **1b.5** `programista` – `authGuard` (zalogowany, inaczej `/sign-in?returnUrl=`) i `guestGuard` (zalogowany na `/sign-in` → `/reports`), funkcyjne `CanActivateFn`. Trasy aplikacji pod rodzicem z `canActivateChild` (D2); `sign-in` (i `register`, D3) publiczne, lazy.
       Pliki: `core/auth/auth.guard.ts` (+ `.spec.ts`), `app.routes.ts`, `app.routes.spec.ts`
-- [ ] **1b.6** `programista` – strona `pages/sign-in`: formularz e-mail + hasło (`ReactiveFormsModule`), walidacja przed wysłaniem, blokada przycisku w trakcie, komunikat z `errorMessage()`, `returnUrl` przez `input()` (tylko ścieżki wewnętrzne zaczynające się od `/`, bez open redirect).
+- [x] **1b.6** `programista` – strona `pages/sign-in`: formularz e-mail + hasło (`ReactiveFormsModule`), walidacja przed wysłaniem, blokada przycisku w trakcie, komunikat z `errorMessage()`, `returnUrl` przez `input()` (tylko ścieżki wewnętrzne zaczynające się od `/`, bez open redirect).
       Pliki: `pages/sign-in/sign-in.ts/.html/.scss/.spec.ts`
-- [ ] **1b.7** `programista` – (zależnie od D3) strona `pages/register`: e-mail, hasło (reguły z 1b.1), powtórzenie hasła; po sukcesie automatyczne logowanie i przejście do `/reports`.
+- [x] **1b.7** `programista` – (zależnie od D3) strona `pages/register`: e-mail, hasło (reguły z 1b.1), powtórzenie hasła; po sukcesie automatyczne logowanie i przejście do `/reports`.
       Pliki: `pages/register/register.ts/.html/.scss/.spec.ts`
-- [ ] **1b.8** `programista` – header: e-mail / `userName` zalogowanego i przycisk „Wyloguj”; bez nawigacji, gdy niezalogowany. Wylogowanie czyści stan użytkownika: `ChatService.reset()` + historia czatu z `sessionStorage`, upload w toku wg D9.
+- [x] **1b.8** `programista` – header: e-mail / `userName` zalogowanego i przycisk „Wyloguj”; bez nawigacji, gdy niezalogowany. Wylogowanie czyści stan użytkownika: `ChatService.reset()` + historia czatu z `sessionStorage`, upload w toku wg D9.
       Pliki: `layout/header/header.ts/.html/.scss/.spec.ts`, `core/services/auth.service.ts` (koordynacja z `dostepnosc-ux`, która teraz pracuje na szablonach)
 - [ ] **1b.9** `dostepnosc-ux` – formularze logowania/rejestracji: `<label>`, `autocomplete="email" / "current-password" / "new-password"`, błędy pól przez `aria-describedby`, błąd serwera w `role="alert"`, fokus na pierwszym błędnym polu, przycisk „Pokaż hasło”, teksty po polsku; przycisk „Wyloguj” w headerze dostępny z klawiatury.
       Pliki: szablony/style z 1b.6–1b.8
@@ -174,8 +174,9 @@ Backend nie ma jeszcze `POST /chat` – całość na mockach. Gotowe: `ChatServi
 
 - **D2 ✅** Cała aplikacja wymaga logowania (bez tokena widać tylko logowanie / rejestrację).
 - **D3 ✅** Publiczna rejestracja – strona `register` (1b.7).
-- **D4 ⏳** Długość sesji wyznacza `expiresAt` z odpowiedzi `sign-in` (auto-wylogowanie po czasie). Miejsce tokena: domyślnie `sessionStorage` (do zamknięcia karty) – do potwierdzenia.
+- **D4 ⏳** Długość sesji wyznacza `expiresAt` z odpowiedzi `sign-in` (auto-wylogowanie po czasie). Miejsce tokena: domyślnie `sessionStorage` (do zamknięcia karty) – do potwierdzenia; zmiana na `localStorage` to jedna linia w `AUTH_STORAGE` (`core/services/auth.service.ts`).
 - **D8 ✅** Markdown w czacie: `marked` + wbudowana sanityzacja Angulara (`[innerHTML]`).
+- **D9 ✅** Wylogowanie czyści historię czatu (`ChatService.reset()`) i stan list (`ReportsService.clear()`); trwającego wgrywania nie przerywa.
 
 ## Do decyzji (osoba prowadząca projekt)
 

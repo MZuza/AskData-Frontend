@@ -1,0 +1,68 @@
+<section class="card" aria-labelledby="sign-in-title">
+  <h1 id="sign-in-title">Zaloguj się</h1>
+  <p class="lead">Sprawozdania i czat są dostępne po zalogowaniu.</p>
+
+  @if (sessionExpired()) {
+    <p class="notice" role="status">Sesja wygasła. Zaloguj się ponownie.</p>
+  }
+
+  @if (serverError(); as message) {
+    <app-error-message class="server-error" tabindex="-1" [message]="message" />
+  }
+
+  <form class="form" novalidate [formGroup]="form" (ngSubmit)="submit()">
+    <div class="field">
+      <label for="sign-in-email">E-mail</label>
+      <input
+        id="sign-in-email"
+        type="email"
+        formControlName="email"
+        autocomplete="email"
+        inputmode="email"
+        spellcheck="false"
+        aria-required="true"
+        [attr.aria-invalid]="emailError() ? 'true' : null"
+        [attr.aria-describedby]="emailError() ? 'sign-in-email-error' : null"
+      />
+      @if (emailError(); as error) {
+        <p id="sign-in-email-error" class="field-error">{{ error }}</p>
+      }
+    </div>
+
+    <div class="field">
+      <label for="sign-in-password">Hasło</label>
+      <div class="password">
+        <input
+          id="sign-in-password"
+          [type]="showPassword() ? 'text' : 'password'"
+          formControlName="password"
+          autocomplete="current-password"
+          aria-required="true"
+          [attr.aria-invalid]="passwordError() ? 'true' : null"
+          [attr.aria-describedby]="passwordError() ? 'sign-in-password-error' : null"
+        />
+        <button
+          type="button"
+          class="btn"
+          aria-controls="sign-in-password"
+          [attr.aria-pressed]="showPassword()"
+          (click)="showPassword.set(!showPassword())"
+        >
+          Pokaż hasło
+        </button>
+      </div>
+      @if (passwordError(); as error) {
+        <p id="sign-in-password-error" class="field-error">{{ error }}</p>
+      }
+    </div>
+
+    <button type="submit" class="btn btn--primary submit" [attr.aria-disabled]="pending() || null">
+      {{ pending() ? 'Logowanie…' : 'Zaloguj się' }}
+    </button>
+  </form>
+
+  <p class="alt">
+    Nie masz konta?
+    <a routerLink="/register" queryParamsHandling="preserve">Zarejestruj się</a>
+  </p>
+</section>

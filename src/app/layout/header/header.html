@@ -11,11 +11,20 @@
     }
   </div>
 
-  <nav class="nav" aria-label="Główna nawigacja">
-    @for (link of links; track link.path) {
-      <a [routerLink]="link.path" routerLinkActive="active" ariaCurrentWhenActive="page">
-        {{ link.label }}
-      </a>
-    }
-  </nav>
+  @if (user(); as user) {
+    <nav class="nav" aria-label="Główna nawigacja">
+      @for (link of links; track link.path) {
+        <a [routerLink]="link.path" routerLinkActive="active" ariaCurrentWhenActive="page">
+          {{ link.label }}
+        </a>
+      }
+    </nav>
+
+    <div class="account">
+      <span class="user" [attr.title]="user.email">
+        <span class="visually-hidden">Zalogowano jako </span>{{ displayName() }}
+      </span>
+      <button type="button" class="logout" (click)="signOut()">Wyloguj</button>
+    </div>
+  }
 </header>

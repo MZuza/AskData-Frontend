@@ -1,4 +1,4 @@
-import { PASSWORD_RULE_MESSAGES, passwordRuleViolations } from './auth';
+import { PASSWORD_RULE_MESSAGES, isEmailAddress, passwordRuleViolations } from './auth';
 
 describe('passwordRuleViolations', () => {
   it.each([
@@ -17,5 +17,19 @@ describe('passwordRuleViolations', () => {
   it('ma polski komunikat dla każdej reguły', () => {
     expect(PASSWORD_RULE_MESSAGES.minLength).toContain('6');
     expect(Object.keys(PASSWORD_RULE_MESSAGES)).toEqual(['minLength', 'digit', 'lowercase']);
+  });
+});
+
+describe('isEmailAddress', () => {
+  it.each([
+    ['admin@admin.com', true],
+    ['a@b', true],
+    ['admin', false],
+    ['@admin.com', false],
+    ['admin@', false],
+    ['a@b@c.pl', false],
+    ['', false],
+  ])('„%s” → %s', (email, valid) => {
+    expect(isEmailAddress(email)).toBe(valid);
   });
 });
