@@ -1,5 +1,6 @@
 <header class="page-header">
-  <h1>Sprawozdania</h1>
+  <!-- tabindex="-1": tu trafia fokus po usunięciu ostatniego wiersza na stronie. -->
+  <h1 tabindex="-1">Sprawozdania</h1>
   <p>Wgraj sprawozdania w PDF – po odczytaniu treści możesz pytać o nie w czacie.</p>
 </header>
 
@@ -19,6 +20,9 @@
     </div>
   }
 
+  <!-- Stały region live (pusty nie zajmuje miejsca): ogłasza zakończone wgrywanie. -->
+  <p class="upload-status" role="status">{{ uploadMessage() }}</p>
+
   @if (service.uploadError(); as message) {
     <app-error-message [message]="'Nie udało się wgrać plików. ' + message" />
   }
@@ -30,10 +34,11 @@
 <section class="filters" role="search" aria-label="Filtry">
   <label class="field search">
     <span>Szukaj</span>
+    <!-- Bez [value]: pole ustawia efekt w reports.ts tylko przy zmianach z zewnątrz. -->
     <input
+      #searchInput
       type="search"
       placeholder="Autor, temat, nazwa pliku…"
-      [value]="q() ?? ''"
       (input)="onSearch($event)"
     />
   </label>
@@ -63,8 +68,10 @@
   }
 </section>
 
-<!-- Stały region live: ogłasza wynik po zmianie filtrów i stron (także „Brak wyników”). -->
-<p class="visually-hidden results-status" role="status">{{ resultsStatus() }}</p>
+<!-- Stały region live: wynik po zmianie filtrów i stron (także „Brak wyników”) oraz akcje. -->
+<p class="visually-hidden results-status" role="status">
+  {{ announcement() || resultsStatus() }}
+</p>
 
 @if (service.error(); as message) {
   <app-error-message [message]="message" [showRetry]="true" (retry)="reload()" />

@@ -36,7 +36,9 @@ export class ReportsTable {
   protected readonly confirmingId = signal<string | null>(null);
 
   // Przyciski są podmieniane przez @if, więc po każdej zmianie przenosimy fokus ręcznie
-  // (inaczej spada na <body> – problem dla klawiatury i czytników ekranu).
+  // (inaczej spada na <body> – problem dla klawiatury i czytników ekranu). W trakcie usuwania
+  // „Usuń” ma aria-disabled zamiast disabled – wyłączony przycisk też gubi fokus. Fokus po
+  // usunięciu (wiersz znika) przenosi strona listy.
 
   protected askRemove(id: string): void {
     this.confirmingId.set(id);

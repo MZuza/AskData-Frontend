@@ -1,11 +1,13 @@
 import { DatePipe } from '@angular/common';
 import { ChangeDetectionStrategy, Component, computed, inject, input, signal } from '@angular/core';
 import { takeUntilDestroyed, toObservable } from '@angular/core/rxjs-interop';
-import { RouterLink } from '@angular/router';
+import { ActivatedRoute, RouterLink } from '@angular/router';
 import { EMPTY, Subject, catchError, expand, map, merge, switchMap, tap, timer } from 'rxjs';
 
-import { ReportDetails, errorMessage } from '../../core/models';
+import { ReportDetails, errorMessage, isNotFound } from '../../core/models';
+import { PageTitleService } from '../../core/services/page-title.service';
 import { REPORT_POLL_INTERVAL_MS, ReportsService } from '../../core/services/reports.service';
+import { EmptyState } from '../../shared/empty-state/empty-state';
 import { ErrorMessage } from '../../shared/error-message/error-message';
 import { PdfViewer } from '../../shared/pdf-viewer/pdf-viewer';
 import { Spinner } from '../../shared/spinner/spinner';
@@ -17,13 +19,15 @@ import { StatusBadge } from '../../shared/status-badge/status-badge';
  */
 @Component({
   selector: 'app-report-detail',
-  imports: [DatePipe, ErrorMessage, PdfViewer, RouterLink, Spinner, StatusBadge],
+  imports: [DatePipe, EmptyState, ErrorMessage, PdfViewer, RouterLink, Spinner, StatusBadge],
   templateUrl: './report-detail.html',
   styleUrl: './report-detail.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class ReportDetail {
   private readonly reports = inject(ReportsService);
+  private readonly route = inject(ActivatedRoute);
+  private readonly pageTitle = inject(PageTitleService);
 
   /** Parametr trasy `reports/:id`. */
   readonly id = input.required<string>();
@@ -32,6 +36,8 @@ export class ReportDetail {
 
   protected readonly report = signal<ReportDetails | null>(null);
   protected readonly error = signal<string | null>(null);
+  /** Sprawozdanie nie istnieje (404 albo `400` + `report_not_found`) – bez „Spróbuj ponownie”. */
+  protected readonly notFound = signal(false);
 
   protected readonly currentPage = computed(() => {
     const page = Math.floor(Number(this.page())) || 1;
@@ -62,6 +68,7 @@ export class ReportDetail {
       .pipe(
         switchMap((id) => {
           this.error.set(null);
+          this.notFound.set(false);
           if (this.report()?.id !== id) {
             this.report.set(null);
             this.openSections.set(new Set([0]));
@@ -72,9 +79,18 @@ export class ReportDetail {
                 ? timer(REPORT_POLL_INTERVAL_MS).pipe(switchMap(() => this.reports.get(id)))
                 : EMPTY,
             ),
-            tap((report) => this.report.set(report)),
+            tap((report) => {
+              this.report.set(report);
+              this.setTitle(report.topic ?? report.filename);
+            }),
             catchError((err: unknown) => {
-              this.error.set(errorMessage(err));
+              if (isNotFound(err)) {
+                this.report.set(null);
+                this.notFound.set(true);
+                this.setTitle('Nie ma takiego sprawozdania');
+              } else {
+                this.error.set(errorMessage(err));
+              }
               return EMPTY;
             }),
           );
@@ -103,6 +119,11 @@ export class ReportDetail {
 
   protected reload(): void {
     this.reload$.next();
+  }
+
+  /** Tytuł karty – zostaje przy klikaniu „s. N” (zmiana samego `?page=`), patrz `PageTitleService`. */
+  private setTitle(title: string): void {
+    this.pageTitle.setForRoute(this.route, `${title} · AskData`);
   }
 
   protected pageRange(start: number, end: number): string {

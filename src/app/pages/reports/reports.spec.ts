@@ -323,4 +323,186 @@ describe('Reports', () => {
       totalPages: 2,
     });
   });
+
+  it('wpisana spacja na końcu zostaje w polu (adres ma q po trim)', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'] });
+    await open();
+    expectList().flush(paged([report('r1')]));
+    await stable();
+
+    const search = () => el().querySelector<HTMLInputElement>('input[type="search"]')!;
+    const type = (value: string) => {
+      search().value = value;
+      search().dispatchEvent(new Event('input'));
+      vi.advanceTimersByTime(300);
+    };
+
+    type('jan ');
+    await stable();
+    expect(TestBed.inject(Router).url).toBe('/reports?q=jan');
+    expectList().flush(paged([]));
+    await stable();
+    expect(search().value).toBe('jan ');
+
+    type('jan kowalski');
+    await stable();
+    expect(TestBed.inject(Router).url).toBe('/reports?q=jan%20kowalski');
+    expectList().flush(paged([]));
+    await stable();
+    expect(search().value).toBe('jan kowalski');
+
+    // Zmiany z zewnątrz nadpisują pole.
+    el().querySelector<HTMLButtonElement>('button.clear')!.click();
+    await stable();
+    expectList().flush(paged([report('r1')]));
+    await stable();
+    expect(search().value).toBe('');
+
+    await harness.navigateByUrl('/reports?q=nowak');
+    expectList().flush(paged([]));
+    await stable();
+    expect(search().value).toBe('nowak');
+  });
+
+  describe('fokus i ogłoszenie po usunięciu', () => {
+    const status = () => el().querySelector('.results-status')?.textContent?.trim();
+    const deleteButton = (id: string) =>
+      el().querySelector<HTMLButtonElement>(`[aria-label="Usuń ${id}.pdf"]`)!;
+
+    async function confirmDelete(id: string): Promise<void> {
+      deleteButton(id).focus();
+      deleteButton(id).click();
+      await stable();
+      [...el().querySelectorAll<HTMLButtonElement>('.confirm button')]
+        .find((b) => b.textContent?.trim() === 'Tak')!
+        .click();
+      await stable();
+    }
+
+    function flushDelete(id: string): void {
+      http.expectOne(`${base}/${id}`).flush(null, { status: 204, statusText: 'No Content' });
+    }
+
+    it('w trakcie usuwania „Usuń” jest aria-disabled i trzyma fokus, potem fokus na następnym wierszu', async () => {
+      await open();
+      expectList().flush(paged([report('r1'), report('r2'), report('r3')]));
+      await stable();
+
+      await confirmDelete('r2');
+      const pending = deleteButton('r2');
+      expect(pending.disabled).toBe(false);
+      expect(pending.getAttribute('aria-disabled')).toBe('true');
+      expect(pending.textContent?.trim()).toBe('Usuwanie…');
+      expect(document.activeElement).toBe(pending);
+      // Kliknięcie w trakcie nic nie robi.
+      pending.click();
+      await stable();
+      expect(el().querySelector('.confirm')).toBeNull();
+
+      flushDelete('r2');
+      await stable();
+      expect(document.activeElement).toBe(deleteButton('r3'));
+      expect(status()).toBe('Usunięto plik r2.pdf.');
+
+      // Ogłoszenie zostaje po dociągnięciu listy, a fokus na tym samym przycisku.
+      expectList().flush(paged([report('r1'), report('r3')]));
+      http.expectOne(`${base}/groups`).flush(['L1']);
+      await stable();
+      expect(status()).toBe('Usunięto plik r2.pdf.');
+      expect(document.activeElement).toBe(deleteButton('r3'));
+    });
+
+    it('ostatni wiersz → fokus na poprzednim; jedyny wiersz → nagłówek h1', async () => {
+      await open();
+      expectList().flush(paged([report('r1'), report('r2')]));
+      await stable();
+
+      await confirmDelete('r2');
+      flushDelete('r2');
+      await stable();
+      expect(document.activeElement).toBe(deleteButton('r1'));
+      expectList().flush(paged([report('r1')]));
+      http.expectOne(`${base}/groups`).flush(['L1']);
+      await stable();
+
+      await confirmDelete('r1');
+      flushDelete('r1');
+      await stable();
+      const h1 = el().querySelector('h1')!;
+      expect(h1.getAttribute('tabindex')).toBe('-1');
+      expect(document.activeElement).toBe(h1);
+      expect(status()).toBe('Usunięto plik r1.pdf.');
+      expectList().flush(paged([]));
+      http.expectOne(`${base}/groups`).flush([]);
+    });
+
+    it('przy błędzie fokus wraca na „Usuń” tego wiersza', async () => {
+      await open();
+      expectList().flush(paged([report('r1'), report('r2')]));
+      await stable();
+
+      await confirmDelete('r1');
+      (document.activeElement as HTMLElement).blur();
+      http
+        .expectOne(`${base}/r1`)
+        .flush(
+          { errors: [{ code: 'boom', message: 'Nie działa.' }] },
+          { status: 500, statusText: 'Server Error' },
+        );
+      await stable();
+
+      expect(el().textContent).toContain('Nie udało się usunąć sprawozdania. Nie działa.');
+      expect(document.activeElement).toBe(deleteButton('r1'));
+      expect(deleteButton('r1').hasAttribute('aria-disabled')).toBe(false);
+      expect(status()).toBe('Znaleziono 2 sprawozdania.');
+    });
+  });
+
+  it('po błędzie pierwszego ładowania nie odpytuje w tle starej listy', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    await open();
+    expectList().flush(paged([report('r1', 'processing')]));
+    await stable();
+
+    await harness.navigateByUrl('/reports?group=L4');
+    expectList().flush(
+      { errors: [{ code: 'boom', message: 'Serwer nie odpowiada.' }] },
+      { status: 500, statusText: 'Server Error' },
+    );
+    await stable();
+    expect(el().textContent).toContain('Serwer nie odpowiada.');
+
+    vi.advanceTimersByTime(REPORT_POLL_INTERVAL_MS * 3);
+    http.expectNone((r) => r.url === base);
+    expect(el().textContent).toContain('Serwer nie odpowiada.');
+  });
+
+  it('po wgraniu pokazuje i ogłasza komunikat, który znika przy kolejnym wgrywaniu', async () => {
+    await open();
+    expectList().flush(paged([report('r1')]));
+    await stable();
+
+    const message = () => el().querySelector('.upload-status')!;
+    const dropzone = harness.fixture.debugElement.query(By.directive(FileDropzone))
+      .componentInstance as FileDropzone;
+    const pdf = (name: string) => new File(['%PDF'], name, { type: 'application/pdf' });
+    expect(message().getAttribute('role')).toBe('status');
+    expect(message().textContent?.trim()).toBe('');
+
+    dropzone.filesSelected.emit([pdf('a.pdf'), pdf('b.pdf'), pdf('c.pdf')]);
+    await stable();
+    http.expectOne((r) => r.method === 'POST' && r.url === base).flush([]);
+    await stable();
+    expect(message().textContent?.trim()).toBe('Wgrano 3 pliki – trwa odczytywanie.');
+    expectList().flush(paged([report('r1')]));
+    await stable();
+
+    dropzone.filesSelected.emit([pdf('d.pdf')]);
+    await stable();
+    expect(message().textContent?.trim()).toBe('');
+    http.expectOne((r) => r.method === 'POST' && r.url === base).flush([]);
+    await stable();
+    expect(message().textContent?.trim()).toBe('Wgrano 1 plik – trwa odczytywanie.');
+    expectList().flush(paged([report('r1')]));
+  });
 });

@@ -28,6 +28,17 @@
   }
 }
 
+.upload-status {
+  margin: 0;
+  font-size: 0.875rem;
+  color: var(--color-success);
+
+  // Pusty region zostaje w DOM (żeby czytnik go śledził), ale nie dokłada odstępu `gap`.
+  &:empty {
+    position: absolute;
+  }
+}
+
 .filters {
   display: flex;
   flex-wrap: wrap;

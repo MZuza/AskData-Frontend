@@ -1,4 +1,5 @@
 import { HttpErrorResponse } from '@angular/common/http';
+import { MonoTypeOperatorFunction, catchError, from, of, switchMap, throwError } from 'rxjs';
 
 /** Pojedynczy błąd z backendu (`AskData.Shared.Abstractions.Exceptions.Error`). */
 export interface ApiErrorItem {
@@ -50,4 +51,40 @@ export function isNotFound(err: unknown): boolean {
     (err.status === 404 ||
       apiErrors(err).some((e) => e.code === 'not_found' || e.code?.endsWith('_not_found')))
   );
+}
+
+/**
+ * Dla `responseType: 'blob'` Angular nie parsuje body błędu – `err.error` to `Blob`, więc
+ * `errorMessage()` / `isNotFound()` nie widzą kodów z backendu. Operator odczytuje taki Blob jako
+ * JSON (`ApiError`) i rzuca nowy `HttpErrorResponse` z obiektem w `error` (albo `null`).
+ */
+export function parseBlobError<T>(): MonoTypeOperatorFunction<T> {
+  return catchError((err: unknown) => {
+    if (!(err instanceof HttpErrorResponse) || !(err.error instanceof Blob)) {
+      return throwError(() => err);
+    }
+    return from(err.error.text()).pipe(
+      catchError(() => of('')),
+      switchMap((text) =>
+        throwError(
+          () =>
+            new HttpErrorResponse({
+              error: parseJson(text),
+              headers: err.headers,
+              status: err.status,
+              statusText: err.statusText,
+              url: err.url ?? undefined,
+            }),
+        ),
+      ),
+    );
+  });
+}
+
+function parseJson(text: string): unknown {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return null;
+  }
 }

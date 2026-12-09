@@ -1,10 +1,12 @@
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
-import { Router, provideRouter, withComponentInputBinding } from '@angular/router';
+import { Title } from '@angular/platform-browser';
+import { Router, TitleStrategy, provideRouter, withComponentInputBinding } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
 
 import { environment } from '../../../environments/environment';
+import { PageTitleService } from '../../core/services/page-title.service';
 import { REPORT_POLL_INTERVAL_MS } from '../../core/services/reports.service';
 import { details } from '../../core/testing/fixtures';
 import { ReportDetail } from './report-detail';
@@ -20,9 +22,13 @@ describe('ReportDetail', () => {
         provideHttpClient(),
         provideHttpClientTesting(),
         provideRouter(
-          [{ path: 'reports/:id', component: ReportDetail }],
+          [
+            { path: 'reports', children: [] },
+            { path: 'reports/:id', component: ReportDetail, title: 'Sprawozdanie · AskData' },
+          ],
           withComponentInputBinding(),
         ),
+        { provide: TitleStrategy, useExisting: PageTitleService },
       ],
     });
     http = TestBed.inject(HttpTestingController);
@@ -177,22 +183,69 @@ describe('ReportDetail', () => {
     http.expectNone(`${base}/r1`);
   });
 
-  it('pokazuje błąd 404 z możliwością ponowienia', async () => {
+  it('nieistniejące sprawozdanie (400 + report_not_found) → „Nie ma takiego sprawozdania”', async () => {
     await open('/reports/brak');
     http
       .expectOne(`${base}/brak`)
       .flush(
-        { errors: [{ code: 'not_found', message: 'Nie znaleziono sprawozdania.' }] },
-        { status: 404, statusText: 'Not Found' },
+        { errors: [{ code: 'report_not_found', message: 'Report not found.' }] },
+        { status: 400, statusText: 'Bad Request' },
       );
     await stable();
-    expect(el().textContent).toContain('Nie znaleziono sprawozdania.');
+
+    const heading = el().querySelector('app-empty-state [role="heading"]');
+    expect(heading?.textContent?.trim()).toBe('Nie ma takiego sprawozdania');
+    expect(heading?.getAttribute('aria-level')).toBe('1');
+    expect(el().querySelector('app-error-message')).toBeNull();
+    expect(el().querySelector('app-empty-state a[href="/reports"]')?.textContent?.trim()).toBe(
+      'Przejdź do listy sprawozdań',
+    );
+    expect(TestBed.inject(Title).getTitle()).toBe('Nie ma takiego sprawozdania · AskData');
+  });
+
+  it('inny błąd pokazuje komunikat z możliwością ponowienia', async () => {
+    await open('/reports/r1');
+    http
+      .expectOne(`${base}/r1`)
+      .flush(
+        { errors: [{ code: 'boom', message: 'Serwer nie odpowiada.' }] },
+        { status: 500, statusText: 'Server Error' },
+      );
+    await stable();
+    expect(el().textContent).toContain('Serwer nie odpowiada.');
+    expect(el().textContent).not.toContain('Nie ma takiego sprawozdania');
 
     el().querySelector<HTMLButtonElement>('app-error-message button')!.click();
-    http.expectOne(`${base}/brak`).flush(details('brak'));
+    http.expectOne(`${base}/r1`).flush(details('r1'));
     await stable();
-    flushFile('brak');
+    flushFile('r1');
     expect(el().querySelector('h1')?.textContent).toBe('Wahadło matematyczne');
+  });
+
+  it('tytuł karty to temat sprawozdania i zostaje po kliknięciu „s. N”', async () => {
+    const title = TestBed.inject(Title);
+    await open('/reports/r1');
+    expect(title.getTitle()).toBe('Sprawozdanie · AskData');
+    http.expectOne(`${base}/r1`).flush(details('r1'));
+    await stable();
+    flushFile('r1');
+    await stable();
+    expect(title.getTitle()).toBe('Wahadło matematyczne · AskData');
+
+    [...el().querySelectorAll<HTMLAnchorElement>('.page-link')]
+      .find((a) => a.textContent?.trim() === 's. 5–6')!
+      .click();
+    await stable();
+    expect(TestBed.inject(Router).url).toBe('/reports/r1?page=5');
+    expect(title.getTitle()).toBe('Wahadło matematyczne · AskData');
+
+    // Inne sprawozdanie: ogólny tytuł do czasu wczytania, potem nazwa pliku (brak tematu).
+    await harness.navigateByUrl('/reports/r2');
+    expect(title.getTitle()).toBe('Sprawozdanie · AskData');
+    http.expectOne(`${base}/r2`).flush(details('r2', { topic: null }));
+    await stable();
+    flushFile('r2');
+    expect(title.getTitle()).toBe('r2.pdf · AskData');
   });
 
   it('pokazuje stan „Brak pliku PDF”, gdy pliku nie ma', async () => {
@@ -200,9 +253,28 @@ describe('ReportDetail', () => {
     http.expectOne(`${base}/r1`).flush(details('r1'));
     await stable();
     http.expectOne(`${base}/r1/file`).flush(new Blob([]), { status: 404, statusText: 'Not Found' });
-    await stable();
-
-    expect(el().textContent).toContain('Brak pliku PDF');
+    // Body błędu (Blob) jest odczytywane asynchronicznie.
+    await vi.waitFor(async () => {
+      await stable();
+      expect(el().textContent).toContain('Brak pliku PDF');
+    });
     expect(el().querySelector('iframe')).toBeNull();
+  });
+
+  it('rozpoznaje „brak pliku” z prawdziwego backendu (400 + report_not_found w body-Blobie)', async () => {
+    await open('/reports/r1');
+    http.expectOne(`${base}/r1`).flush(details('r1'));
+    await stable();
+    http
+      .expectOne(`${base}/r1/file`)
+      .flush(new Blob([JSON.stringify({ errors: [{ code: 'report_not_found', message: 'x' }] })]), {
+        status: 400,
+        statusText: 'Bad Request',
+      });
+    await vi.waitFor(async () => {
+      await stable();
+      expect(el().textContent).toContain('Brak pliku PDF');
+    });
+    expect(el().querySelector('app-error-message')).toBeNull();
   });
 });

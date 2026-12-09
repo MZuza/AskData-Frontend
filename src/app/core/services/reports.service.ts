@@ -10,6 +10,7 @@ import {
   ReportFilters,
   UploadProgress,
   errorMessage,
+  parseBlobError,
 } from '../models';
 import { toHttpParams } from './http-params';
 
@@ -44,9 +45,12 @@ export class ReportsService {
   private readonly _uploadState = signal<UploadState | null>(null);
   private readonly _uploadError = signal<string | null>(null);
   private readonly _completedUploads = signal(0);
+  private readonly _uploadedCount = signal<number | null>(null);
   /** Trwające wgrywanie (liczba plików, procent) albo `null`. */
   readonly uploadState = this._uploadState.asReadonly();
   readonly uploadError = this._uploadError.asReadonly();
+  /** Liczba plików z ostatniego udanego wgrywania (do komunikatu) – czyszczona przy kolejnym. */
+  readonly uploadedCount = this._uploadedCount.asReadonly();
   /** Licznik zakończonych wgrywań – sygnał do przeładowania listy. */
   readonly completedUploads = this._completedUploads.asReadonly();
 
@@ -105,6 +109,7 @@ export class ReportsService {
     }
     const count = files.length;
     this._uploadError.set(null);
+    this._uploadedCount.set(null);
     this._uploadState.set({ count, percent: 0 });
 
     this.upload(files)
@@ -113,6 +118,8 @@ export class ReportsService {
         next: (progress) => {
           if (progress.state === 'progress') {
             this._uploadState.set({ count, percent: progress.percent });
+          } else {
+            this._uploadedCount.set(count);
           }
         },
         error: (err: unknown) => this._uploadError.set(errorMessage(err)),
@@ -168,11 +175,13 @@ export class ReportsService {
   /**
    * Pobiera oryginalny PDF jako blob – przez HttpClient, więc z nagłówkiem autoryzacji
    * (sam `<iframe src>` by go nie wysłał). Typ wymuszony na PDF, żeby przeglądarka go wyświetliła.
+   * Body błędu (też Blob) jest parsowane do `ApiError` – `isNotFound()` rozpozna `report_not_found`.
    */
   getFile(id: string): Observable<Blob> {
-    return this.http
-      .get(this.fileUrl(id), { responseType: 'blob' })
-      .pipe(map((blob) => new Blob([blob], { type: 'application/pdf' })));
+    return this.http.get(this.fileUrl(id), { responseType: 'blob' }).pipe(
+      parseBlobError(),
+      map((blob) => new Blob([blob], { type: 'application/pdf' })),
+    );
   }
 
   private reportUrl(id: string): string {

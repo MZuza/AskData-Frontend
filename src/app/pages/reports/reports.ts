@@ -2,10 +2,15 @@ import {
   ChangeDetectionStrategy,
   Component,
   DestroyRef,
+  ElementRef,
+  Injector,
+  afterNextRender,
   computed,
+  effect,
   inject,
   input,
   signal,
+  viewChild,
 } from '@angular/core';
 import { takeUntilDestroyed, toObservable } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Params, Router } from '@angular/router';
@@ -23,6 +28,7 @@ import {
   merge,
   skip,
   switchMap,
+  tap,
 } from 'rxjs';
 
 import { ReportFilters, ReportStatus, errorMessage } from '../../core/models';
@@ -57,6 +63,8 @@ export class Reports {
   private readonly router = inject(Router);
   private readonly route = inject(ActivatedRoute);
   private readonly destroyRef = inject(DestroyRef);
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
+  private readonly injector = inject(Injector);
   protected readonly service = inject(ReportsService);
 
   // Query params (withComponentInputBinding).
@@ -103,11 +111,22 @@ export class Reports {
     return this.hasFilters() ? 'Brak wyników.' : '';
   });
 
+  /** Komunikat po udanym wgraniu (widoczny i ogłaszany); znika przy kolejnym wgrywaniu. */
+  protected readonly uploadMessage = computed(() => {
+    const n = this.service.uploadedCount();
+    return n ? `Wgrano ${n} ${plural(n, 'plik', 'pliki', 'plików')} – trwa odczytywanie.` : '';
+  });
+
   protected readonly actionError = signal<string | null>(null);
   protected readonly deletingId = signal<string | null>(null);
+  /** Ogłoszenie akcji (np. „Usunięto plik X.”) – ma pierwszeństwo przed `resultsStatus`. */
+  protected readonly announcement = signal('');
 
   private readonly reload$ = new Subject<void>();
   private readonly search$ = new Subject<string>();
+  private readonly searchInput = viewChild<ElementRef<HTMLInputElement>>('searchInput');
+  /** `q` wysłane z pola, na które adres jeszcze nie „dogonił” (nawigacja w toku). */
+  private sentQuery: string | null = null;
 
   constructor() {
     const processing$ = toObservable(this.service.hasProcessing);
@@ -120,11 +139,16 @@ export class Reports {
     // Jeden strumień na zestaw filtrów: załaduj listę, potem – dopóki coś się przetwarza –
     // odświeżaj ją w tle z TYMI SAMYMI filtrami. Zmiana filtrów anuluje wszystko (switchMap),
     // więc spóźniona odpowiedź pollingu nie nadpisze nowej listy.
-    merge(toObservable(this.filters), reload$.pipe(map(() => this.filters())))
+    // Błąd pierwszego ładowania kończy strumień dla tych filtrów (bez pollingu starej listy),
+    // a błędy odświeżania w tle są pomijane – polling trwa dalej.
+    merge(
+      toObservable(this.filters).pipe(tap(() => this.announcement.set(''))),
+      reload$.pipe(map(() => this.filters())),
+    )
       .pipe(
         switchMap((filters) =>
           concat(
-            this.service.load(filters).pipe(catchError(() => EMPTY)),
+            this.service.load(filters),
             processing$.pipe(
               switchMap((processing) =>
                 processing
@@ -138,7 +162,7 @@ export class Reports {
                   : EMPTY,
               ),
             ),
-          ),
+          ).pipe(catchError(() => EMPTY)),
         ),
         takeUntilDestroyed(),
       )
@@ -162,7 +186,25 @@ export class Reports {
         filter((q) => q !== (this.q() ?? '')),
         takeUntilDestroyed(),
       )
-      .subscribe((q) => this.setQuery({ q }));
+      .subscribe((q) => {
+        this.sentQuery = q;
+        this.setQuery({ q });
+      });
+
+    // Pole nadpisujemy tylko przy zmianie `q` z zewnątrz („Wyczyść filtry”, nawigacja). Bez tego
+    // adres `q=jan` (po trim) zjadałby spację w trakcie pisania „jan kowalski”.
+    effect(() => {
+      const q = this.q() ?? '';
+      const field = this.searchInput()?.nativeElement;
+      if (!field) {
+        return;
+      }
+      if (q === this.sentQuery) {
+        this.sentQuery = null;
+      } else if (field.value.trim() !== q) {
+        field.value = q;
+      }
+    });
   }
 
   protected onSearch(event: Event): void {
@@ -191,7 +233,15 @@ export class Reports {
   }
 
   protected onRemove(id: string): void {
+    const list = this.service.reports();
+    const index = list.findIndex((r) => r.id === id);
+    const filename = list[index]?.filename ?? '';
+    // Po usunięciu wiersz znika – fokus na „Usuń” następnego, poprzedniego albo na nagłówek.
+    const neighbour = list[index + 1] ?? list[index - 1];
+    const nextFocus = neighbour ? [`[data-delete="${neighbour.id}"]`, 'h1'] : ['h1'];
+
     this.actionError.set(null);
+    this.announcement.set('');
     this.deletingId.set(id);
 
     this.service
@@ -203,12 +253,33 @@ export class Reports {
       .subscribe({
         // Dociągnij stronę (uzupełni się kolejnym sprawozdaniem) i odśwież grupy.
         next: () => {
+          this.announcement.set(`Usunięto plik ${filename}.`);
+          this.focusAfterRender(nextFocus);
           this.reload();
           this.service.loadGroups().subscribe({ error: () => undefined });
         },
-        error: (err: unknown) =>
-          this.actionError.set(`Nie udało się usunąć sprawozdania. ${errorMessage(err)}`),
+        error: (err: unknown) => {
+          this.actionError.set(`Nie udało się usunąć sprawozdania. ${errorMessage(err)}`);
+          this.focusAfterRender([`[data-delete="${id}"]`]);
+        },
       });
+  }
+
+  /** Po renderze ustawia fokus na pierwszym istniejącym elemencie z listy selektorów. */
+  private focusAfterRender(selectors: string[]): void {
+    afterNextRender(
+      () => {
+        const root = this.host.nativeElement;
+        for (const selector of selectors) {
+          const target = root.querySelector<HTMLElement>(selector);
+          if (target) {
+            target.focus();
+            return;
+          }
+        }
+      },
+      { injector: this.injector },
+    );
   }
 
   /** Zmienia parametry w adresie; każda zmiana filtra wraca na 1. stronę. */

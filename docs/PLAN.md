@@ -109,6 +109,17 @@ Fakty z backendu (API.md, przegląd 2026-12-09): `sign-in` → `JsonWebToken` (`
 - [x] `errorMessage()`: 401 bez body, 403; `isNotFound()` – 404 albo `400` z kodem `*_not_found` (tak dziś odpowiada backend)
 - [x] API.md uzupełnione o fakty z backendu (enumy, `expiresAt` w sekundach, `register`, kody błędów, Guid)
 
+## Poprawki po rundzie 1 zespołu (2026-12-09) ✅
+
+- [x] `parseBlobError()` (`api-error.ts`) w `getFile`: body błędu przy `responseType: 'blob'` parsowane do `ApiError` – PdfViewer rozpoznaje `400 report_not_found` z backendu („Brak pliku PDF”)
+- [x] Wyszukiwarka nie zjada spacji na końcu – pole nadpisywane tylko przy zmianach `q` z zewnątrz (Wyczyść filtry, nawigacja)
+- [x] Usuwanie: „Usuń” z `aria-disabled` w trakcie; po sukcesie fokus na „Usuń” następnego / poprzedniego wiersza albo na `h1`, ogłoszenie „Usunięto plik X.”; po błędzie fokus wraca na „Usuń”
+- [x] Błąd pierwszego ładowania listy nie uruchamia pollingu starej listy
+- [x] Mock: „nie znaleziono” jak backend – `400` + `report_not_found` (nieobsługiwany endpoint dalej `404 not_found`)
+- [x] Szczegóły nieistniejącego sprawozdania → „Nie ma takiego sprawozdania” z linkiem do listy (bez „Spróbuj ponownie”)
+- [x] Komunikat po wgraniu „Wgrano N plików – trwa odczytywanie.” (stały region `role="status"`, znika przy kolejnym wgrywaniu)
+- [x] Tytuł karty w szczegółach: `<temat albo plik> · AskData` – `PageTitleService` (własny `TitleStrategy`) trzyma go przy zmianie samego `?page=`
+
 ## Etap 5 – Czat (`pages/chat`)
 
 Backend nie ma jeszcze `POST /chat` – całość na mockach. Gotowe: `ChatService` (send, reset, pending, error, anulowanie), mock `MockDb.chat()` (zawęża po `reportIds`/`group`, odpowiedź w markdown ze `sources`). Styl strony < 4 kB → widok dzielimy na podkomponenty w `pages/chat/`.
@@ -158,6 +169,13 @@ Backend nie ma jeszcze `POST /chat` – całość na mockach. Gotowe: `ChatServi
 - Własne komponenty + SCSS zamiast Angular Material.
 - Podgląd PDF: natywny viewer przeglądarki w `<iframe>` na start.
 - Stan w signals, bez NgRx.
+
+## Podjęte decyzje (2026-12-09)
+
+- **D2 ✅** Cała aplikacja wymaga logowania (bez tokena widać tylko logowanie / rejestrację).
+- **D3 ✅** Publiczna rejestracja – strona `register` (1b.7).
+- **D4 ⏳** Długość sesji wyznacza `expiresAt` z odpowiedzi `sign-in` (auto-wylogowanie po czasie). Miejsce tokena: domyślnie `sessionStorage` (do zamknięcia karty) – do potwierdzenia.
+- **D8 ✅** Markdown w czacie: `marked` + wbudowana sanityzacja Angulara (`[innerHTML]`).
 
 ## Do decyzji (osoba prowadząca projekt)
 

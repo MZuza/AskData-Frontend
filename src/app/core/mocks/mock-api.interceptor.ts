@@ -81,16 +81,16 @@ function handle(req: HttpRequest<unknown>, db: MockDb): MockResult {
     } else if (sub === undefined) {
       if (req.method === 'GET') {
         const details = db.get(id);
-        return details ? ok(details) : notFound('Nie znaleziono sprawozdania.');
+        return details ? ok(details) : reportNotFound('Nie znaleziono sprawozdania.');
       }
       if (req.method === 'DELETE') {
         return db.remove(id)
           ? { status: 204, body: null }
-          : notFound('Nie znaleziono sprawozdania.');
+          : reportNotFound('Nie znaleziono sprawozdania.');
       }
     } else if (sub === 'file' && req.method === 'GET') {
       const file = db.file(id);
-      return file ? ok(file) : notFound('Brak pliku PDF dla tego sprawozdania.');
+      return file ? ok(file) : reportNotFound('Brak pliku PDF dla tego sprawozdania.');
     }
   }
 
@@ -98,7 +98,7 @@ function handle(req: HttpRequest<unknown>, db: MockDb): MockResult {
     return ok(db.chat(req.body as ChatRequest));
   }
 
-  return notFound(`Mock API nie obsługuje ${req.method} ${path}.`);
+  return error(404, 'not_found', `Mock API nie obsługuje ${req.method} ${path}.`);
 }
 
 function upload(req: HttpRequest<unknown>, db: MockDb): MockResult {
@@ -156,8 +156,9 @@ function ok(body: unknown): MockResult {
   return { status: 200, body };
 }
 
-function notFound(message: string): MockResult {
-  return error(404, 'not_found', message);
+/** Jak backend: „nie znaleziono” to `BusinessException` → `400` z kodem `report_not_found`. */
+function reportNotFound(message: string): MockResult {
+  return error(400, 'report_not_found', message);
 }
 
 function error(status: number, code: string, message: string): MockResult {

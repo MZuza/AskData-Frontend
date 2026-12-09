@@ -59,13 +59,13 @@ describe('mockApiInterceptor', () => {
     expect(page.totalPages).toBe(3);
   });
 
-  it('zwraca szczegóły albo 404 w formacie ApiError', async () => {
+  it('zwraca szczegóły albo – jak backend – 400 z kodem report_not_found', async () => {
     const details = await firstValueFrom(http.get<ReportDetails>(`${api}/reports/r_01`));
     expect(details.sections.length).toBeGreaterThan(0);
 
     await expect(firstValueFrom(http.get(`${api}/reports/brak`))).rejects.toMatchObject({
-      status: 404,
-      error: { errors: [{ code: 'not_found' }] },
+      status: 400,
+      error: { errors: [{ code: 'report_not_found' }] },
     });
   });
 
@@ -86,7 +86,7 @@ describe('mockApiInterceptor', () => {
     expect(uploaded.author).toBe('Lewandowski');
   });
 
-  it('zwraca PDF sprawozdania z odpowiednią liczbą stron, a dla błędnego 404', async () => {
+  it('zwraca PDF sprawozdania z odpowiednią liczbą stron, a dla błędnego report_not_found', async () => {
     const blob = await firstValueFrom(
       http.get(`${api}/reports/r_01/file`, { responseType: 'blob' }),
     );
@@ -97,7 +97,7 @@ describe('mockApiInterceptor', () => {
 
     await expect(
       firstValueFrom(http.get(`${api}/reports/r_05/file`, { responseType: 'blob' })),
-    ).rejects.toMatchObject({ status: 404 });
+    ).rejects.toMatchObject({ status: 400, error: { errors: [{ code: 'report_not_found' }] } });
   });
 
   it('odrzuca pliki, które nie są PDF', async () => {
@@ -113,7 +113,8 @@ describe('mockApiInterceptor', () => {
   it('usuwa sprawozdanie', async () => {
     await firstValueFrom(http.delete(`${api}/reports/r_01`));
     await expect(firstValueFrom(http.get(`${api}/reports/r_01`))).rejects.toMatchObject({
-      status: 404,
+      status: 400,
+      error: { errors: [{ code: 'report_not_found' }] },
     });
   });
 
@@ -133,6 +134,13 @@ describe('mockApiInterceptor', () => {
       http.get<SimilarPair[]>(`${api}/reports/similar`, { params: { minScore: 0.9 } }),
     );
     expect(pairs.map((p) => [p.a.id, p.b.id])).toEqual([['r_01', 'r_02']]);
+  });
+
+  it('nieobsługiwany endpoint → 404 not_found', async () => {
+    await expect(firstValueFrom(http.get(`${api}/nieznane`))).rejects.toMatchObject({
+      status: 404,
+      error: { errors: [{ code: 'not_found' }] },
+    });
   });
 
   it('przepuszcza żądania spoza API', () => {

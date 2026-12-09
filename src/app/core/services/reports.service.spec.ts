@@ -3,7 +3,7 @@ import { HttpTestingController, provideHttpClientTesting } from '@angular/common
 import { TestBed } from '@angular/core/testing';
 
 import { environment } from '../../../environments/environment';
-import { UploadProgress } from '../models';
+import { UploadProgress, isNotFound } from '../models';
 import { paged, report } from '../testing/fixtures';
 import { ReportsService } from './reports.service';
 
@@ -115,6 +115,13 @@ describe('ReportsService', () => {
     req.flush([report('a', 'processing')]);
     expect(service.uploadState()).toBeNull();
     expect(service.uploadError()).toBeNull();
+    expect(service.uploadedCount()).toBe(2);
+
+    // Kolejne wgrywanie czyści komunikat o poprzednim.
+    service.startUpload([file]);
+    expect(service.uploadedCount()).toBeNull();
+    http.expectOne(base).flush([]);
+    expect(service.uploadedCount()).toBe(1);
   });
 
   it('startUpload zapisuje błąd wgrywania', () => {
@@ -127,6 +134,7 @@ describe('ReportsService', () => {
       );
 
     expect(service.uploadError()).toBe('To nie jest PDF.');
+    expect(service.uploadedCount()).toBeNull();
     expect(service.uploadState()).toBeNull();
     expect(service.completedUploads()).toBe(0);
   });
@@ -151,6 +159,20 @@ describe('ReportsService', () => {
     req.flush(new Blob(['%PDF-1.4'], { type: 'application/octet-stream' }));
 
     expect(file?.type).toBe('application/pdf');
+  });
+
+  it('getFile odczytuje body błędu (Blob) jako ApiError', async () => {
+    let error: unknown;
+    service.getFile('r1').subscribe({ error: (e: unknown) => (error = e) });
+    http
+      .expectOne(`${base}/r1/file`)
+      .flush(new Blob([JSON.stringify({ errors: [{ code: 'report_not_found', message: 'x' }] })]), {
+        status: 400,
+        statusText: 'Bad Request',
+      });
+    await vi.waitFor(() => expect(error).toBeDefined());
+
+    expect(isNotFound(error)).toBe(true);
   });
 
   it('fileUrl koduje identyfikator', () => {

@@ -62,9 +62,9 @@
                 type="button"
                 class="btn btn--sm"
                 [attr.data-delete]="report.id"
-                [disabled]="deletingId() === report.id"
+                [attr.aria-disabled]="deletingId() === report.id || null"
                 [attr.aria-label]="'Usuń ' + report.filename"
-                (click)="askRemove(report.id)"
+                (click)="deletingId() !== report.id && askRemove(report.id)"
               >
                 {{ deletingId() === report.id ? 'Usuwanie…' : 'Usuń' }}
               </button>

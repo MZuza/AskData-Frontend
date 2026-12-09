@@ -2,7 +2,15 @@
   ><span aria-hidden="true">←</span> Wszystkie sprawozdania</a
 >
 
-@if (error(); as message) {
+@if (notFound()) {
+  <app-empty-state
+    heading="Nie ma takiego sprawozdania"
+    description="Mogło zostać usunięte albo adres jest błędny."
+    [headingLevel]="1"
+  >
+    <a routerLink="/reports" class="btn btn--primary">Przejdź do listy sprawozdań</a>
+  </app-empty-state>
+} @else if (error(); as message) {
   <app-error-message [message]="message" [showRetry]="true" (retry)="reload()" />
 } @else if (report(); as r) {
   <header class="page-header">
