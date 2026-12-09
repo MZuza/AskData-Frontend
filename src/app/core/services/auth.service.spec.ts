@@ -5,7 +5,7 @@ import { Router, provideRouter } from '@angular/router';
 
 import { environment } from '../../../environments/environment';
 import { JsonWebToken } from '../models';
-import { account, jwt, storeSession } from '../testing/fixtures';
+import { account, encodeJwt, jwt, storeSession } from '../testing/fixtures';
 import {
   AUTH_STORAGE,
   AUTH_STORAGE_KEY,
@@ -14,6 +14,7 @@ import {
 } from './auth.service';
 import { ChatService } from './chat.service';
 import { ReportsService } from './reports.service';
+import { SimilarityService } from './similarity.service';
 
 describe('AuthService', () => {
   const accounts = `${environment.apiUrl}/accounts`;
@@ -81,7 +82,8 @@ describe('AuthService', () => {
       userName: null,
       roles: ['User'],
     });
-    expect(stored()).toEqual(token);
+    // Token mocka / testowy nie jest JWT – lokalny termin = expiresAt.
+    expect(stored()).toEqual({ token, localExpiresAt: token.expiresAt * 1000 });
 
     TestBed.tick();
     http.expectOne(`${accounts}/me`).flush(account());
@@ -130,7 +132,7 @@ describe('AuthService', () => {
       expect(service.currentUser()?.userName).toBe('JanK');
     });
 
-    it('odrzuca token po expiresAt (sekundy) i oznacza sesję jako wygasłą', () => {
+    it('odrzuca sesję po lokalnym terminie i oznacza ją jako wygasłą', () => {
       storeSession(jwt({ expiresAt: Math.floor(Date.now() / 1000) - 1 }));
       const service = setup();
       expect(service.isAuthenticated()).toBe(false);
@@ -138,10 +140,23 @@ describe('AuthService', () => {
       expect(stored()).toBeNull();
     });
 
+    it('o ważności decyduje zapisany lokalny termin, nie expiresAt (zegar serwera)', () => {
+      const expiresAt = Math.floor(Date.now() / 1000) - 600;
+      storeSession(jwt({ expiresAt }), Date.now() + 60_000);
+      const service = setup();
+      expect(service.isAuthenticated()).toBe(true);
+      expect(service.hasValidSession()).toBe(true);
+    });
+
     it.each([
       ['uszkodzony JSON', '{nie-json'],
       ['zły kształt', JSON.stringify({ accessToken: 'x' })],
-      ['expiresAt jako tekst', JSON.stringify({ ...jwt(), expiresAt: 'jutro' })],
+      ['stary format (sam JsonWebToken)', JSON.stringify(jwt())],
+      ['bez lokalnego terminu', JSON.stringify({ token: jwt() })],
+      [
+        'expiresAt jako tekst',
+        JSON.stringify({ token: { ...jwt(), expiresAt: 'jutro' }, localExpiresAt: Date.now() }),
+      ],
     ])('ignoruje i usuwa %s', (_, raw) => {
       sessionStorage.setItem(AUTH_STORAGE_KEY, raw);
       const service = setup();
@@ -213,10 +228,11 @@ describe('AuthService', () => {
     });
   });
 
-  it('signOut czyści sesję, storage, czat i stan list (D9)', () => {
+  it('signOut czyści sesję, storage, czat, stan list i podobieństwa (D9)', () => {
     const service = setup();
     const chatReset = vi.spyOn(TestBed.inject(ChatService), 'reset');
     const reportsClear = vi.spyOn(TestBed.inject(ReportsService), 'clear');
+    const similarityClear = vi.spyOn(TestBed.inject(SimilarityService), 'clear');
     signIn(service);
 
     service.signOut();
@@ -227,6 +243,81 @@ describe('AuthService', () => {
     expect(stored()).toBeNull();
     expect(chatReset).toHaveBeenCalled();
     expect(reportsClear).toHaveBeenCalled();
+    expect(similarityClear).toHaveBeenCalled();
+  });
+
+  describe('lokalny termin sesji (zegar komputera ≠ zegar serwera)', () => {
+    const clientNow = Date.UTC(2026, 11, 9, 12, 0, 0);
+
+    it('zegar spieszy się o ponad godzinę – sesja trwa pełne 60 min (exp − nbf z JWT)', () => {
+      vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
+      vi.setSystemTime(clientNow);
+      const serverNow = clientNow / 1000 - 3700; // zegar klienta +61 min 40 s
+      const token = jwt({
+        accessToken: encodeJwt({ sub: 'u1', nbf: serverNow, exp: serverNow + 3600 }),
+        expiresAt: serverNow + 3600, // według zegara klienta już minął
+      });
+      const service = setup();
+      signIn(service, token);
+
+      expect(service.isAuthenticated()).toBe(true);
+      expect(stored()).toEqual({ token, localExpiresAt: clientNow + 3600_000 });
+      vi.advanceTimersByTime(3599_000);
+      expect(service.isAuthenticated()).toBe(true);
+      vi.advanceTimersByTime(1_000);
+      expect(service.isAuthenticated()).toBe(false);
+      expect(service.sessionExpired()).toBe(true);
+    });
+
+    it('zegar spóźnia się – sesja nie trwa dłużej niż ważność tokena', () => {
+      vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
+      vi.setSystemTime(clientNow);
+      const serverNow = clientNow / 1000 + 7200;
+      const service = setup();
+      signIn(
+        service,
+        jwt({
+          accessToken: encodeJwt({ nbf: serverNow, exp: serverNow + 3600 }),
+          expiresAt: serverNow + 3600,
+        }),
+      );
+      vi.advanceTimersByTime(3600_000);
+      expect(service.isAuthenticated()).toBe(false);
+    });
+
+    it('hasValidSession kończy sesję po terminie, zanim odpali timer (uśpiony laptop)', () => {
+      vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
+      const service = setup();
+      const reportsClear = vi.spyOn(TestBed.inject(ReportsService), 'clear');
+      signIn(service, jwt({ expiresAt: Math.floor(Date.now() / 1000) + 60 }));
+      expect(service.hasValidSession()).toBe(true);
+
+      // Zegar przeskakuje (wybudzenie), timery jeszcze nie ruszyły.
+      vi.setSystemTime(Date.now() + 61_000);
+      const navigate = vi.spyOn(TestBed.inject(Router), 'navigateByUrl');
+
+      expect(service.hasValidSession()).toBe(false);
+      expect(service.isAuthenticated()).toBe(false);
+      expect(service.sessionExpired()).toBe(true);
+      expect(stored()).toBeNull();
+      expect(reportsClear).toHaveBeenCalled();
+      // Przekierowanie zwraca guard – serwis nie nawiguje sam.
+      expect(navigate).not.toHaveBeenCalled();
+    });
+
+    it('hasValidSession bez sesji → false, bez flagi wygaśnięcia', () => {
+      const service = setup();
+      expect(service.hasValidSession()).toBe(false);
+      expect(service.sessionExpired()).toBe(false);
+    });
+  });
+
+  it('acknowledgeSessionExpired zdejmuje flagę wygaśnięcia', () => {
+    storeSession(jwt({ expiresAt: Math.floor(Date.now() / 1000) - 1 }));
+    const service = setup();
+    expect(service.sessionExpired()).toBe(true);
+    service.acknowledgeSessionExpired();
+    expect(service.sessionExpired()).toBe(false);
   });
 
   describe('wygaśnięcie sesji (D5)', () => {
@@ -258,7 +349,24 @@ describe('AuthService', () => {
       expect(service.isAuthenticated()).toBe(false);
     });
 
-    it('ponowne logowanie kasuje timer poprzedniej sesji i flagę wygaśnięcia', () => {
+    it('ponowne logowanie kasuje timer poprzedniej sesji', () => {
+      vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
+      const service = setup();
+      signIn(service, jwt({ expiresAt: Math.floor(Date.now() / 1000) + 10 }));
+      vi.advanceTimersByTime(5_000);
+
+      // Drugie logowanie przed upływem 10 s – timer pierwszej sesji nie może jej zakończyć.
+      signIn(
+        service,
+        jwt({ accessToken: 'token-2', expiresAt: Math.floor(Date.now() / 1000) + 3600 }),
+      );
+      vi.advanceTimersByTime(20_000);
+      expect(service.isAuthenticated()).toBe(true);
+      expect(service.token()).toBe('token-2');
+      expect(service.sessionExpired()).toBe(false);
+    });
+
+    it('logowanie po wygaśnięciu zdejmuje flagę wygaśnięcia', () => {
       vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
       const service = setup();
       signIn(service, jwt({ expiresAt: Math.floor(Date.now() / 1000) + 10 }));
@@ -267,8 +375,6 @@ describe('AuthService', () => {
 
       signIn(service, jwt({ accessToken: 'token-2' }));
       expect(service.sessionExpired()).toBe(false);
-      vi.advanceTimersByTime(20_000);
-      expect(service.token()).toBe('token-2');
     });
 
     it('expireSession bez sesji nic nie robi (kilka 401 = jedno przekierowanie)', () => {

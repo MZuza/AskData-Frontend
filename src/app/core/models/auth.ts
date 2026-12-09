@@ -1,3 +1,5 @@
+import { plural } from '../utils/plural';
+
 /**
  * Moduł Accounts backendu (`v1/accounts`). Identyfikatory to `Guid` (string w JSON),
  * daty w ISO 8601 (UTC, z `Z`).
@@ -51,10 +53,15 @@ export interface Account {
  */
 export const PASSWORD_MIN_LENGTH = 6;
 
+/** Minimalna długość hasła słownie: „6 znaków” (odmiana przez `plural()`: 2 → „2 znaki”). */
+export function passwordMinLengthText(min = PASSWORD_MIN_LENGTH): string {
+  return `${min} ${plural(min, 'znak', 'znaki', 'znaków')}`;
+}
+
 export type PasswordRule = 'minLength' | 'digit' | 'lowercase';
 
 export const PASSWORD_RULE_MESSAGES: Record<PasswordRule, string> = {
-  minLength: `Hasło musi mieć co najmniej ${PASSWORD_MIN_LENGTH} znaków.`,
+  minLength: `Hasło musi mieć co najmniej ${passwordMinLengthText()}.`,
   digit: 'Hasło musi zawierać cyfrę (0–9).',
   lowercase: 'Hasło musi zawierać małą literę (a–z).',
 };

@@ -10,7 +10,8 @@ import {
   provideRouter,
 } from '@angular/router';
 
-import { storeSession } from '../testing/fixtures';
+import { AuthService } from '../services/auth.service';
+import { jwt, storeSession } from '../testing/fixtures';
 import { authGuard, guestGuard } from './auth.guard';
 
 describe('auth guards', () => {
@@ -24,7 +25,21 @@ describe('auth guards', () => {
     });
   }
 
-  afterEach(() => sessionStorage.clear());
+  afterEach(() => {
+    vi.useRealTimers();
+    sessionStorage.clear();
+  });
+
+  /** Zalogowany, ale lokalny termin sesji minął, a timer jeszcze nie odpalił (uśpiony laptop). */
+  function setupSleptSession(): AuthService {
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
+    setup(false);
+    storeSession(jwt({ expiresAt: Math.floor(Date.now() / 1000) + 60 }));
+    const auth = TestBed.inject(AuthService);
+    expect(auth.isAuthenticated()).toBe(true);
+    vi.setSystemTime(Date.now() + 61_000);
+    return auth;
+  }
 
   function runAuthGuard(url: string): unknown {
     return TestBed.runInInjectionContext(() =>
@@ -50,6 +65,13 @@ describe('auth guards', () => {
       expect(runAuthGuard('/reports')).toBe(true);
     });
 
+    it('odrzuca sesję po lokalnym terminie, zanim odpali timer wylogowania', () => {
+      const auth = setupSleptSession();
+      expect(serialized(runAuthGuard('/chat'))).toBe('/sign-in?returnUrl=%2Fchat');
+      expect(auth.isAuthenticated()).toBe(false);
+      expect(auth.sessionExpired()).toBe(true);
+    });
+
     it('niezalogowanego kieruje na logowanie z returnUrl', () => {
       setup(false);
       expect(serialized(runAuthGuard('/reports/r_01?page=3'))).toBe(
@@ -62,6 +84,12 @@ describe('auth guards', () => {
     it('przepuszcza niezalogowanego', () => {
       setup(false);
       expect(runGuestGuard('/chat')).toBe(true);
+    });
+
+    it('sesja po lokalnym terminie = niezalogowany (formularz z komunikatem o wygaśnięciu)', () => {
+      const auth = setupSleptSession();
+      expect(runGuestGuard()).toBe(true);
+      expect(auth.sessionExpired()).toBe(true);
     });
 
     it('zalogowanego kieruje na listę sprawozdań', () => {

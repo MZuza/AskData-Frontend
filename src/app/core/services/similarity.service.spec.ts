@@ -38,4 +38,24 @@ describe('SimilarityService', () => {
     expect(service.pairs()).toEqual([pair]);
     expect(service.loading()).toBe(false);
   });
+
+  it('clear czyści stan i przerywa żądanie w toku (spóźniona odpowiedź nie wraca)', () => {
+    service.load().subscribe();
+    http.expectOne(url).flush([
+      {
+        a: { id: 'r1', filename: 'r1.pdf', author: 'A' },
+        b: { id: 'r2', filename: 'r2.pdf', author: 'B' },
+        score: 0.9,
+      },
+    ]);
+    service.load().subscribe();
+    const req = http.expectOne(url);
+
+    service.clear();
+
+    expect(req.cancelled).toBe(true);
+    expect(service.pairs()).toEqual([]);
+    expect(service.loading()).toBe(false);
+    expect(service.error()).toBeNull();
+  });
 });

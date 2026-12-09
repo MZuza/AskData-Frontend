@@ -1,6 +1,6 @@
 import { HttpClient, HttpEventType } from '@angular/common/http';
 import { Injectable, computed, inject, signal } from '@angular/core';
-import { Observable, defer, filter, finalize, map, tap } from 'rxjs';
+import { Observable, Subject, defer, filter, finalize, map, takeUntil, tap } from 'rxjs';
 
 import { environment } from '../../../environments/environment';
 import {
@@ -58,6 +58,14 @@ export class ReportsService {
   /** Wszystkie grupy laboratoryjne (do filtra) – ładowane przez `loadGroups`. */
   readonly groups = this._groups.asReadonly();
 
+  /** Emituje przy `clear()` – przerywa żądania list w toku (spóźniona odpowiedź nie wróci). */
+  private readonly clear$ = new Subject<void>();
+  /**
+   * Numer „sesji” stanu, zwiększany przy `clear()`. Wgrywanie trwa dalej po wylogowaniu (D9),
+   * ale jego wynik zapisujemy tylko, gdy numer się nie zmienił – nie trafi do kolejnego konta.
+   */
+  private generation = 0;
+
   /**
    * Pobiera stronę sprawozdań i zapisuje ją w `reports` / `totalCount`.
    * `background: true` (np. polling statusu) nie rusza `loading` ani `error`.
@@ -75,6 +83,7 @@ export class ReportsService {
       return this.http
         .get<PagedResult<Report>>(this.baseUrl, { params: toHttpParams(filters) })
         .pipe(
+          takeUntil(this.clear$),
           tap({
             next: (page) => {
               this._reports.set(page.items);
@@ -89,21 +98,26 @@ export class ReportsService {
 
   /** Pobiera listę grup laboratoryjnych do filtra. */
   loadGroups(): Observable<string[]> {
-    return this.http
-      .get<string[]>(`${this.baseUrl}/groups`)
-      .pipe(tap((groups) => this._groups.set(groups)));
+    return this.http.get<string[]>(`${this.baseUrl}/groups`).pipe(
+      takeUntil(this.clear$),
+      tap((groups) => this._groups.set(groups)),
+    );
   }
 
   /**
-   * Czyści stan listy po wylogowaniu (D9), żeby następny użytkownik nie zobaczył cudzych danych.
-   * Trwającego wgrywania nie przerywa – `uploadState` zostaje do jego końca.
+   * Czyści stan listy po wylogowaniu (D9), żeby następny użytkownik nie zobaczył cudzych danych:
+   * przerywa `load` / `loadGroups` w toku. Trwającego wgrywania nie przerywa, ale chowa jego
+   * postęp i ignoruje wynik (`generation`) – następny użytkownik może od razu wgrywać swoje pliki.
    */
   clear(): void {
+    this.clear$.next();
+    this.generation++;
     this._reports.set([]);
     this._totalCount.set(0);
     this._loading.set(false);
     this._error.set(null);
     this._groups.set([]);
+    this._uploadState.set(null);
     this._uploadError.set(null);
     this._uploadedCount.set(null);
   }
@@ -115,60 +129,69 @@ export class ReportsService {
 
   /**
    * Wgrywa pliki „w tle” serwisu: trwa dalej po wyjściu ze strony, a postęp i błąd są
-   * w `uploadState` / `uploadError`. Na raz tylko jedno wgrywanie.
+   * w `uploadState` / `uploadError`. Na raz tylko jedno wgrywanie (po `clear()` blokada znika).
    */
   startUpload(files: File[]): void {
     if (this._uploadState() || !files.length) {
       return;
     }
     const count = files.length;
+    const generation = this.generation;
+    const current = () => generation === this.generation;
     this._uploadError.set(null);
     this._uploadedCount.set(null);
     this._uploadState.set({ count, percent: 0 });
 
     this.upload(files)
-      .pipe(finalize(() => this._uploadState.set(null)))
+      .pipe(finalize(() => current() && this._uploadState.set(null)))
       .subscribe({
         next: (progress) => {
+          if (!current()) {
+            return;
+          }
           if (progress.state === 'progress') {
             this._uploadState.set({ count, percent: progress.percent });
           } else {
             this._uploadedCount.set(count);
           }
         },
-        error: (err: unknown) => this._uploadError.set(errorMessage(err)),
+        error: (err: unknown) => current() && this._uploadError.set(errorMessage(err)),
       });
   }
 
   /**
    * Wgrywa pliki PDF. Emituje postęp, a na końcu `done` z utworzonymi sprawozdaniami.
-   * Po sukcesie zwiększa `completedUploads` – lista przeładowuje się z aktualnymi filtrami.
+   * Po sukcesie zwiększa `completedUploads` – lista przeładowuje się z aktualnymi filtrami
+   * (o ile w międzyczasie nie było `clear()`, czyli wylogowania).
    */
   upload(files: File[]): Observable<UploadProgress> {
     const body = new FormData();
     for (const file of files) {
       body.append('files', file, file.name);
     }
-    return this.http
-      .post<Report[]>(this.baseUrl, body, { observe: 'events', reportProgress: true })
-      .pipe(
-        map((event): UploadProgress | null => {
-          if (event.type === HttpEventType.UploadProgress) {
-            const percent = event.total ? Math.round((100 * event.loaded) / event.total) : 0;
-            return { state: 'progress', percent };
-          }
-          if (event.type === HttpEventType.Response) {
-            return { state: 'done', reports: event.body ?? [] };
-          }
-          return null;
-        }),
-        filter((progress): progress is UploadProgress => progress !== null),
-        tap((progress) => {
-          if (progress.state === 'done') {
-            this._completedUploads.update((n) => n + 1);
-          }
-        }),
-      );
+    return defer(() => {
+      const generation = this.generation;
+      return this.http
+        .post<Report[]>(this.baseUrl, body, { observe: 'events', reportProgress: true })
+        .pipe(
+          map((event): UploadProgress | null => {
+            if (event.type === HttpEventType.UploadProgress) {
+              const percent = event.total ? Math.round((100 * event.loaded) / event.total) : 0;
+              return { state: 'progress', percent };
+            }
+            if (event.type === HttpEventType.Response) {
+              return { state: 'done', reports: event.body ?? [] };
+            }
+            return null;
+          }),
+          filter((progress): progress is UploadProgress => progress !== null),
+          tap((progress) => {
+            if (progress.state === 'done' && generation === this.generation) {
+              this._completedUploads.update((n) => n + 1);
+            }
+          }),
+        );
+    });
   }
 
   /** Usuwa sprawozdanie i zdejmuje je z listy. */

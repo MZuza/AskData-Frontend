@@ -84,7 +84,7 @@ Modele: `core/models/auth.ts` (`SignInRequest`, `RegisterRequest`, `RegisterResp
 }
 ```
 
-- `expiresAt` to **sekundy** Unix (`ToUnixTimeSeconds()`), ważność `auth:ExpiryMinutes` = 60 min, brak refresh tokena. JwtBearer ma `ClockSkew` 30 s – token działa jeszcze do 30 s po `expiresAt`; frontend wylogowuje się równo z `expiresAt`.
+- `expiresAt` to **sekundy** Unix (`ToUnixTimeSeconds()`), ważność `auth:ExpiryMinutes` = 60 min, brak refresh tokena. JwtBearer ma `ClockSkew` 30 s – token działa jeszcze do 30 s po `expiresAt`. Frontend wylogowuje się po czasie ważności tokena liczonym z zegara przeglądarki: `teraz + (exp − nbf)` z payloadu JWT (backend ustawia `nbf` = chwila wydania, `iat` nie wysyła), żeby przestawiony zegar komputera nie skracał ani nie wydłużał sesji; gdy tokena nie da się zdekodować (mock), używa `expiresAt`.
 - `email` w pisowni z rejestracji (logowanie nie rozróżnia wielkości liter e-maila; hasło – tak).
 - Role: `"Admin"`, `"User"` (`USER_ROLES`). Rejestracja nadaje `User`.
 - Pozostałe endpointy (Media, docelowo Reports / Chat) wymagają nagłówka `Authorization: Bearer <accessToken>`.

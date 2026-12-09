@@ -7,10 +7,11 @@ import { HOME_PATH, safeReturnUrl, signInUrlTree } from './return-url';
 /**
  * Trasy aplikacji (D2): zalogowany przechodzi, niezalogowany trafia na
  * `/sign-in?returnUrl=<docelowy adres>`. Używany jako `canActivateChild` rodzica tras.
+ * Sesja po terminie (timer spóźniony np. przez uśpienie laptopa) też jest odrzucana.
  */
 export const authGuard: CanActivateFn & CanActivateChildFn = (_route, state) => {
   const router = inject(Router);
-  return inject(AuthService).isAuthenticated() || signInUrlTree(router, state.url);
+  return inject(AuthService).hasValidSession() || signInUrlTree(router, state.url);
 };
 
 /**
@@ -19,7 +20,7 @@ export const authGuard: CanActivateFn & CanActivateChildFn = (_route, state) => 
  */
 export const guestGuard: CanActivateFn = (route) => {
   const router = inject(Router);
-  if (!inject(AuthService).isAuthenticated()) {
+  if (!inject(AuthService).hasValidSession()) {
     return true;
   }
   return router.parseUrl(safeReturnUrl(route.queryParamMap.get('returnUrl')) ?? HOME_PATH);

@@ -1,5 +1,5 @@
 import { Account, JsonWebToken, PagedResult, Report, ReportDetails, ReportStatus } from '../models';
-import { AUTH_STORAGE_KEY } from '../services/auth.service';
+import { AUTH_STORAGE_KEY, StoredSession } from '../services/auth.service';
 
 /** Minimalne sprawozdanie do testów. */
 export function report(id: string, status: ReportStatus = 'ready', group = 'L1'): Report {
@@ -72,10 +72,27 @@ export function account(overrides: Partial<Account> = {}): Account {
 }
 
 /**
- * Zapisuje token w `sessionStorage` tak jak `AuthService` – serwis utworzony później startuje
+ * Zapisuje sesję w `sessionStorage` tak jak `AuthService` – serwis utworzony później startuje
  * jako zalogowany. Wywołać przed pierwszym `TestBed.inject(AuthService)`.
+ * `localExpiresAt` (ms) domyślnie równy `expiresAt`.
  */
-export function storeSession(token: JsonWebToken = jwt()): JsonWebToken {
-  sessionStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(token));
+export function storeSession(
+  token: JsonWebToken = jwt(),
+  localExpiresAt = token.expiresAt * 1000,
+): JsonWebToken {
+  const session: StoredSession = { token, localExpiresAt };
+  sessionStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(session));
   return token;
+}
+
+/** Niepodpisany JWT (`header.payload.sig`, base64url) z podanym payloadem – do testów dekodowania. */
+export function encodeJwt(payload: Record<string, unknown>): string {
+  const base64url = (value: unknown) => {
+    const bytes = new TextEncoder().encode(JSON.stringify(value));
+    return btoa(String.fromCharCode(...bytes))
+      .replace(/\+/g, '-')
+      .replace(/\//g, '_')
+      .replace(/=+$/, '');
+  };
+  return `${base64url({ alg: 'HS256', typ: 'JWT' })}.${base64url(payload)}.sig`;
 }

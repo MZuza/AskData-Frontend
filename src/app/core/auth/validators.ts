@@ -8,6 +8,12 @@ export const emailValidator: ValidatorFn = (control) => {
   return !value || isEmailAddress(value) ? null : { email: true };
 };
 
+/** Pole z samych białych znaków (np. spacji) → `blank`. Puste pole zostawia `Validators.required`. */
+export const notBlankValidator: ValidatorFn = (control) => {
+  const value = String(control.value ?? '');
+  return value && !value.trim() ? { blank: true } : null;
+};
+
 /** Reguły hasła backendu (`passwordRuleViolations`) – błąd `passwordRules` z listą naruszeń. */
 export const passwordRulesValidator: ValidatorFn = (control) => {
   const value = String(control.value ?? '');

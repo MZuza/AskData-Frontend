@@ -19,7 +19,12 @@ import {
   passwordRulesValidator,
   passwordsMatchValidator,
 } from '../../core/auth/validators';
-import { PASSWORD_RULE_MESSAGES, PasswordRule, errorMessage } from '../../core/models';
+import {
+  PASSWORD_RULE_MESSAGES,
+  PasswordRule,
+  errorMessage,
+  passwordMinLengthText,
+} from '../../core/models';
 import { AuthService, SignInAfterRegisterError } from '../../core/services/auth.service';
 import { focusAfterRender } from '../../core/utils/focus';
 import { ErrorMessage } from '../../shared/error-message/error-message';
@@ -60,6 +65,8 @@ export class Register {
   /** Konto powstało, ale logowanie po rejestracji się nie udało – link do logowania. */
   protected readonly accountCreated = signal(false);
   protected readonly showPassword = signal(false);
+  /** Podpowiedź pod hasłem – długość z `PASSWORD_MIN_LENGTH`, odmieniona przez `plural()`. */
+  protected readonly passwordHint = `Co najmniej ${passwordMinLengthText()}, w tym cyfra i mała litera (a–z).`;
 
   protected emailError(): string | null {
     const control = this.form.controls.email;
@@ -94,6 +101,8 @@ export class Register {
     }
 
     const { email, password } = this.form.getRawValue();
+    // Widoczne hasło nie zostaje na ekranie po wysłaniu (i menedżer haseł widzi pole `password`).
+    this.showPassword.set(false);
     this.pending.set(true);
     this.auth
       .register({ email: email.trim(), password })

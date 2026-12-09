@@ -1,4 +1,10 @@
-import { PASSWORD_RULE_MESSAGES, isEmailAddress, passwordRuleViolations } from './auth';
+import {
+  PASSWORD_MIN_LENGTH,
+  PASSWORD_RULE_MESSAGES,
+  isEmailAddress,
+  passwordMinLengthText,
+  passwordRuleViolations,
+} from './auth';
 
 describe('passwordRuleViolations', () => {
   it.each([
@@ -15,7 +21,9 @@ describe('passwordRuleViolations', () => {
   });
 
   it('ma polski komunikat dla każdej reguły', () => {
-    expect(PASSWORD_RULE_MESSAGES.minLength).toContain('6');
+    expect(PASSWORD_RULE_MESSAGES.minLength).toBe(
+      `Hasło musi mieć co najmniej ${passwordMinLengthText(PASSWORD_MIN_LENGTH)}.`,
+    );
     expect(Object.keys(PASSWORD_RULE_MESSAGES)).toEqual(['minLength', 'digit', 'lowercase']);
   });
 });
@@ -31,5 +39,21 @@ describe('isEmailAddress', () => {
     ['', false],
   ])('„%s” → %s', (email, valid) => {
     expect(isEmailAddress(email)).toBe(valid);
+  });
+});
+
+describe('passwordMinLengthText', () => {
+  it.each([
+    [1, '1 znak'],
+    [2, '2 znaki'],
+    [6, '6 znaków'],
+    [12, '12 znaków'],
+    [22, '22 znaki'],
+  ])('%i → „%s”', (min, text) => {
+    expect(passwordMinLengthText(min)).toBe(text);
+  });
+
+  it('domyślnie bierze PASSWORD_MIN_LENGTH', () => {
+    expect(passwordMinLengthText()).toBe(passwordMinLengthText(PASSWORD_MIN_LENGTH));
   });
 });

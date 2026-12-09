@@ -1,11 +1,14 @@
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
-import { Router, provideRouter } from '@angular/router';
+import { Router, provideRouter, withComponentInputBinding } from '@angular/router';
+import { RouterTestingHarness } from '@angular/router/testing';
 
 import { environment } from '../../../environments/environment';
 import { AuthService } from '../../core/services/auth.service';
+import { passwordMinLengthText } from '../../core/models';
 import { jwt } from '../../core/testing/fixtures';
+import { SignIn } from '../sign-in/sign-in';
 import { Register } from './register';
 
 describe('Register', () => {
@@ -68,7 +71,27 @@ describe('Register', () => {
       'Powtórz hasło',
     );
     expect(input('password').getAttribute('aria-describedby')).toBe('register-password-hint');
-    expect(el.querySelector('#register-password-hint')?.textContent).toContain('cyfra');
+    expect(el.querySelector('#register-password-hint')?.textContent?.trim()).toBe(
+      `Co najmniej ${passwordMinLengthText()}, w tym cyfra i mała litera (a–z).`,
+    );
+  });
+
+  it('wysłanie formularza ukrywa pokazane hasło (oba pola)', async () => {
+    el.querySelector<HTMLButtonElement>(
+      'button[aria-controls="register-password register-confirm"]',
+    )!.click();
+    await fill('jan@uczelnia.pl', 'tajne1');
+    expect(input('password').type).toBe('password');
+    expect(input('confirm').type).toBe('password');
+    http.expectOne(`${accounts}/register`);
+  });
+
+  it('niepoprawny formularz nie chowa pokazanego hasła (łatwiej poprawić)', async () => {
+    el.querySelector<HTMLButtonElement>(
+      'button[aria-controls="register-password register-confirm"]',
+    )!.click();
+    await fill('jan@uczelnia.pl', 'tajne1', 'tajne2');
+    expect(input('password').type).toBe('text');
   });
 
   it('puste pola: błędy przy wszystkich polach, fokus na e-mailu', async () => {
@@ -142,5 +165,58 @@ describe('Register', () => {
       'Konto zostało utworzone, ale nie udało się zalogować. Brak połączenia z serwerem.',
     );
     expect(el.querySelector('a[href^="/sign-in"]')?.textContent).toContain('Przejdź do logowania');
+  });
+});
+
+describe('Register – linki (RouterTestingHarness)', () => {
+  afterEach(() => sessionStorage.clear());
+
+  async function setup(url: string): Promise<RouterTestingHarness> {
+    sessionStorage.clear();
+    TestBed.configureTestingModule({
+      providers: [
+        provideRouter(
+          [
+            { path: 'sign-in', component: SignIn },
+            { path: 'register', component: Register },
+          ],
+          withComponentInputBinding(),
+        ),
+        provideHttpClient(),
+        provideHttpClientTesting(),
+      ],
+    });
+    return RouterTestingHarness.create(url);
+  }
+
+  it('link do logowania przenosi returnUrl', async () => {
+    const page = (await setup('/register?returnUrl=%2Fchat')).routeNativeElement!;
+    const link = page.querySelector<HTMLAnchorElement>('.alt a')!;
+    expect(link.textContent).toContain('Zaloguj się');
+    expect(link.getAttribute('href')).toBe('/sign-in?returnUrl=%2Fchat');
+  });
+
+  it('link „Przejdź do logowania” (konto założone) przenosi returnUrl', async () => {
+    const harness = await setup('/register?returnUrl=%2Fchat');
+    const page = harness.routeNativeElement!;
+    const http = TestBed.inject(HttpTestingController);
+    const type = (id: string, value: string) => {
+      const field = page.querySelector<HTMLInputElement>(`#register-${id}`)!;
+      field.value = value;
+      field.dispatchEvent(new Event('input'));
+    };
+    type('email', 'jan@uczelnia.pl');
+    type('password', 'tajne1');
+    type('confirm', 'tajne1');
+    page.querySelector<HTMLButtonElement>('button[type="submit"]')!.click();
+    http.expectOne(`${environment.apiUrl}/accounts/register`).flush({ userId: 'u1' });
+    http
+      .expectOne(`${environment.apiUrl}/accounts/sign-in`)
+      .flush(null, { status: 0, statusText: '' });
+    await harness.fixture.whenStable();
+
+    const link = page.querySelector<HTMLAnchorElement>('.notice a')!;
+    expect(link.getAttribute('href')).toBe('/sign-in?returnUrl=%2Fchat');
+    http.verify();
   });
 });

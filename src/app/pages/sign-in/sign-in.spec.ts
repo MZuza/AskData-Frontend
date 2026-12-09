@@ -1,11 +1,13 @@
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
-import { Router, provideRouter } from '@angular/router';
+import { Router, provideRouter, withComponentInputBinding } from '@angular/router';
+import { RouterTestingHarness } from '@angular/router/testing';
 
 import { environment } from '../../../environments/environment';
 import { AuthService } from '../../core/services/auth.service';
 import { jwt, storeSession } from '../../core/testing/fixtures';
+import { Register } from '../register/register';
 import { SignIn } from './sign-in';
 
 describe('SignIn', () => {
@@ -188,9 +190,67 @@ describe('SignIn', () => {
     expect(el.querySelector('h1')?.getAttribute('tabindex')).toBe('-1');
   });
 
-  it('link do rejestracji przenosi returnUrl', async () => {
+  it('hasło z samych spacji → „Podaj hasło.”, bez żądania', async () => {
     await setup();
-    const link = el.querySelector<HTMLAnchorElement>('a[href^="/register"]');
-    expect(link?.textContent).toContain('Załóż konto');
+    await fillAndSubmit('jan@uczelnia.pl', '      ');
+    expect(el.querySelector('#sign-in-password-error')?.textContent).toContain('Podaj hasło.');
+    expect(password().getAttribute('aria-invalid')).toBe('true');
+    expect(document.activeElement).toBe(password());
+    http.expectNone(signInUrl);
+  });
+
+  it('hasło ze spacjami w środku i na brzegach jest wysyłane bez zmian', async () => {
+    await setup();
+    await fillAndSubmit('jan@uczelnia.pl', ' taj ne1 ');
+    expect(http.expectOne(signInUrl).request.body.password).toBe(' taj ne1 ');
+  });
+
+  it('wysłanie formularza ukrywa pokazane hasło', async () => {
+    await setup();
+    el.querySelector<HTMLButtonElement>('button[aria-controls="sign-in-password"]')!.click();
+    await fillAndSubmit();
+    expect(password().type).toBe('password');
+    http.expectOne(signInUrl);
+  });
+
+  it('komunikat „Sesja wygasła” pokazuje się tylko raz (np. po powrocie z rejestracji)', async () => {
+    storeSession(jwt({ expiresAt: Math.floor(Date.now() / 1000) - 5 }));
+    await setup();
+    expect(el.querySelector('.notice')).not.toBeNull();
+
+    fixture.destroy();
+    el.remove();
+    fixture = TestBed.createComponent(SignIn);
+    el = fixture.nativeElement as HTMLElement;
+    await fixture.whenStable();
+
+    expect(el.querySelector('.notice')).toBeNull();
+    expect(TestBed.inject(AuthService).sessionExpired()).toBe(false);
+  });
+});
+
+describe('SignIn – linki (RouterTestingHarness)', () => {
+  afterEach(() => sessionStorage.clear());
+
+  it('link do rejestracji przenosi returnUrl', async () => {
+    sessionStorage.clear();
+    TestBed.configureTestingModule({
+      providers: [
+        provideRouter(
+          [
+            { path: 'sign-in', component: SignIn },
+            { path: 'register', component: Register },
+          ],
+          withComponentInputBinding(),
+        ),
+        provideHttpClient(),
+        provideHttpClientTesting(),
+      ],
+    });
+    const harness = await RouterTestingHarness.create('/sign-in?returnUrl=%2Fchat');
+    const link = harness.routeNativeElement!.querySelector<HTMLAnchorElement>('.alt a')!;
+
+    expect(link.textContent).toContain('Załóż konto');
+    expect(link.getAttribute('href')).toBe('/register?returnUrl=%2Fchat');
   });
 });

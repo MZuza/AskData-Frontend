@@ -56,9 +56,7 @@
           Pokaż hasło
         </button>
       </div>
-      <p id="register-password-hint" class="field-hint">
-        Co najmniej 6 znaków, w tym cyfra i mała litera (a–z).
-      </p>
+      <p id="register-password-hint" class="field-hint">{{ passwordHint }}</p>
       @if (passwordError(); as error) {
         <p id="register-password-error" class="field-error">{{ error }}</p>
       }

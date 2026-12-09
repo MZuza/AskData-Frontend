@@ -14,7 +14,7 @@ import { Router, RouterLink } from '@angular/router';
 import { finalize } from 'rxjs';
 
 import { HOME_PATH, safeReturnUrl } from '../../core/auth/return-url';
-import { emailValidator } from '../../core/auth/validators';
+import { emailValidator, notBlankValidator } from '../../core/auth/validators';
 import { errorMessage } from '../../core/models';
 import { AuthService } from '../../core/services/auth.service';
 import { focusAfterRender } from '../../core/utils/focus';
@@ -40,7 +40,7 @@ export class SignIn {
 
   protected readonly form = inject(NonNullableFormBuilder).group({
     email: ['', [Validators.required, emailValidator]],
-    password: ['', Validators.required],
+    password: ['', [Validators.required, notBlankValidator]],
   });
 
   /** Błędy pól pokazujemy dopiero po pierwszej próbie wysłania (potem na bieżąco). */
@@ -57,6 +57,9 @@ export class SignIn {
     if (this.sessionExpired()) {
       focusAfterRender(this.host.nativeElement, '.notice', this.injector);
     }
+    // Komunikat dotyczy tego jednego wejścia – po przejściu np. na rejestrację i z powrotem
+    // już go nie pokazujemy.
+    this.destroyRef.onDestroy(() => this.auth.acknowledgeSessionExpired());
   }
 
   protected emailError(): string | null {
@@ -65,6 +68,7 @@ export class SignIn {
     return control.hasError('required') ? 'Podaj adres e-mail.' : 'Podaj poprawny adres e-mail.';
   }
 
+  /** Puste pole i same spacje → „Podaj hasło.” (długość i reguły sprawdza backend). */
   protected passwordError(): string | null {
     return this.submitted() && this.form.controls.password.invalid ? 'Podaj hasło.' : null;
   }
@@ -81,6 +85,8 @@ export class SignIn {
     }
 
     const { email, password } = this.form.getRawValue();
+    // Widoczne hasło nie zostaje na ekranie po wysłaniu (i menedżer haseł widzi pole `password`).
+    this.showPassword.set(false);
     this.pending.set(true);
     this.auth
       .signIn({ email: email.trim(), password })

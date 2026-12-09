@@ -60,6 +60,17 @@ Fakty z backendu (API.md, przegląd 2026-12-09): `sign-in` → `JsonWebToken` (`
       Pliki: `layout/header/header.ts/.html/.scss/.spec.ts`, `core/services/auth.service.ts` (koordynacja z `dostepnosc-ux`, która teraz pracuje na szablonach)
 - [x] **1b.9** `dostepnosc-ux` – formularze logowania/rejestracji: `<label>`, `autocomplete="email" / "current-password" / "new-password"`, błędy pól przez `aria-describedby`, błąd serwera w `role="alert"`, fokus na pierwszym błędnym polu, przycisk „Pokaż hasło”, teksty po polsku; przycisk „Wyloguj” w headerze dostępny z klawiatury.
       Pliki: szablony/style z 1b.6–1b.8
+- [x] **Poprawki po przeglądzie 1b** (recenzent + dostępność):
+  - [x] Wylogowanie przerywa `ReportsService.load()` / `loadGroups()` w toku (`clear$` + `takeUntil`) – spóźniona odpowiedź nie przywraca listy poprzedniego użytkownika; wgrywanie trwa dalej (D9), ale jego postęp i wynik (`uploadState`, `uploadedCount`, `uploadError`, `completedUploads`) są ignorowane po `clear()` (licznik `generation`), następny użytkownik może od razu wgrywać.
+  - [x] `SimilarityService.clear()` (jak wyżej), wywoływane w `AuthService.signOut()`.
+  - [x] Lokalny termin sesji: `Date.now() + (exp − nbf)` z JWT (backend: `notBefore: now`, `AuthManager.cs`), zapas `iat`, a dla tokena nie-JWT (mock) `expiresAt`; zapisywany w storage obok tokena (`StoredSession`, stary format = wylogowanie). `authGuard` / `guestGuard` odrzucają sesję po terminie (`hasValidSession()`, np. po uśpieniu laptopa).
+  - [x] Opis D4 i komentarz `AUTH_STORAGE`: `localStorage` wymaga nasłuchu zdarzenia `storage` (nasłuch niezaimplementowany).
+  - [x] Logowanie: hasło z samych spacji → „Podaj hasło.” (`notBlankValidator`).
+  - [x] Komunikat „Sesja wygasła” tylko przy pierwszym wejściu na logowanie (`acknowledgeSessionExpired()` przy opuszczeniu strony).
+  - [x] Wysłanie formularza logowania / rejestracji ukrywa pokazane hasło.
+  - [x] Podpowiedź długości hasła z `PASSWORD_MIN_LENGTH` + `plural()` (`passwordMinLengthText()`).
+  - [x] Testy: `returnUrl` w linkach logowanie ↔ rejestracja przez `RouterTestingHarness`; timer poprzedniej sesji przy ponownym logowaniu.
+        Pliki: `core/services/{reports,similarity,auth}.service.ts`, `core/auth/{jwt,auth.guard,validators}.ts`, `core/models/auth.ts`, `pages/sign-in/*`, `pages/register/*`, `core/testing/fixtures.ts` (+ `.spec.ts`)
 - [ ] **1b.10** `tester` – testy (serwis, interceptor, guardy, strony) + ręcznie z prawdziwym backendem (`docker compose up -d`, D6): logowanie `admin@admin.com`, złe hasło, rejestracja, odświeżenie strony z ważnym i z przeterminowanym tokenem, `401` po ręcznym usunięciu tokena, powrót pod `returnUrl`.
 - [ ] **1b.11** `recenzent` – przegląd: token nie wycieka do obcych adresów, brak open redirect w `returnUrl`, sprzątanie stanu przy wylogowaniu, brak pętli przekierowań przy `401`
 - [ ] `npm test` i `npm run build` przechodzą
@@ -174,7 +185,7 @@ Backend nie ma jeszcze `POST /chat` – całość na mockach. Gotowe: `ChatServi
 
 - **D2 ✅** Cała aplikacja wymaga logowania (bez tokena widać tylko logowanie / rejestrację).
 - **D3 ✅** Publiczna rejestracja – strona `register` (1b.7).
-- **D4 ⏳** Długość sesji wyznacza `expiresAt` z odpowiedzi `sign-in` (auto-wylogowanie po czasie). Miejsce tokena: domyślnie `sessionStorage` (do zamknięcia karty) – do potwierdzenia; zmiana na `localStorage` to jedna linia w `AUTH_STORAGE` (`core/services/auth.service.ts`).
+- **D4 ⏳** Długość sesji wyznacza ważność tokena z `sign-in` (auto-wylogowanie po czasie; termin liczony z zegara przeglądarki jako `teraz + (exp − nbf)` z JWT, więc przestawiony zegar komputera nie skraca sesji). Miejsce tokena: domyślnie `sessionStorage` (do zamknięcia karty, każda karta ma osobną sesję) – do potwierdzenia. Przejście na `localStorage` to **nie** jedna linia: oprócz zmiany fabryki `AUTH_STORAGE` (`core/services/auth.service.ts`) potrzebny nasłuch zdarzenia `storage` na kluczu `askdata.auth` – wylogowanie albo zalogowanie innego użytkownika w innej karcie musi wyczyścić stan tej karty (inaczej pokazuje dane poprzedniego użytkownika).
 - **D8 ✅** Markdown w czacie: `marked` + wbudowana sanityzacja Angulara (`[innerHTML]`).
 - **D9 ✅** Wylogowanie czyści historię czatu (`ChatService.reset()`) i stan list (`ReportsService.clear()`); trwającego wgrywania nie przerywa.
 

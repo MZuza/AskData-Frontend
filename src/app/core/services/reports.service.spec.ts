@@ -153,9 +153,87 @@ describe('ReportsService', () => {
     expect(service.groups()).toEqual([]);
     expect(service.error()).toBeNull();
     expect(upload.cancelled).toBe(false);
-    expect(service.uploadState()).toEqual({ count: 1, percent: 0 });
+    // Postęp cudzego wgrywania nie jest widoczny i nie blokuje następnego użytkownika.
+    expect(service.uploadState()).toBeNull();
     upload.flush([report('a', 'processing')]);
     expect(service.uploadState()).toBeNull();
+  });
+
+  describe('spóźnione odpowiedzi po clear (wylogowanie)', () => {
+    it('load w toku jest przerywany – lista poprzedniego użytkownika nie wraca', () => {
+      let completed = false;
+      service.load().subscribe({ complete: () => (completed = true) });
+      const req = http.expectOne(base);
+
+      service.clear();
+
+      expect(req.cancelled).toBe(true);
+      expect(completed).toBe(true);
+      expect(service.reports()).toEqual([]);
+      expect(service.totalCount()).toBe(0);
+      expect(service.loading()).toBe(false);
+    });
+
+    it('błąd load po clear nie ustawia komunikatu', () => {
+      service.load().subscribe({ error: () => undefined });
+      const req = http.expectOne(base);
+      service.clear();
+      expect(req.cancelled).toBe(true);
+      expect(service.error()).toBeNull();
+    });
+
+    it('loadGroups w toku jest przerywany', () => {
+      service.loadGroups().subscribe();
+      const req = http.expectOne(`${base}/groups`);
+
+      service.clear();
+
+      expect(req.cancelled).toBe(true);
+      expect(service.groups()).toEqual([]);
+    });
+
+    it('load po clear działa normalnie', () => {
+      service.clear();
+      loadList('r9');
+      expect(service.reports().map((r) => r.id)).toEqual(['r9']);
+    });
+
+    it('wynik wgrywania sprzed clear nie trafia do następnego użytkownika', () => {
+      const file = new File(['%PDF-1.4'], 'a.pdf');
+      service.startUpload([file]);
+      const old = http.expectOne(base);
+      service.clear();
+
+      // Następny użytkownik może od razu wgrywać – jego wynik jest liczony normalnie.
+      service.startUpload([file, file]);
+      const next = http.expectOne(base);
+      expect(service.uploadState()).toEqual({ count: 2, percent: 0 });
+
+      old.event({ type: HttpEventType.UploadProgress, loaded: 90, total: 100 });
+      old.flush([report('a', 'processing')]);
+      expect(service.uploadedCount()).toBeNull();
+      expect(service.completedUploads()).toBe(0);
+      expect(service.uploadState()).toEqual({ count: 2, percent: 0 });
+
+      next.flush([report('b', 'processing')]);
+      expect(service.uploadedCount()).toBe(2);
+      expect(service.completedUploads()).toBe(1);
+      expect(service.uploadState()).toBeNull();
+    });
+
+    it('błąd wgrywania sprzed clear nie trafia do następnego użytkownika', () => {
+      service.startUpload([new File(['x'], 'a.pdf')]);
+      const req = http.expectOne(base);
+      service.clear();
+
+      req.flush(
+        { errors: [{ code: 'invalid_pdf', message: 'To nie jest PDF.' }] },
+        { status: 400, statusText: 'Bad Request' },
+      );
+
+      expect(service.uploadError()).toBeNull();
+      expect(service.uploadState()).toBeNull();
+    });
   });
 
   it('remove usuwa sprawozdanie z listy', () => {

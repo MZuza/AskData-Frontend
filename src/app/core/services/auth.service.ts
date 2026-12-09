@@ -5,22 +5,36 @@ import { Router } from '@angular/router';
 import { EMPTY, Observable, catchError, switchMap, tap, throwError } from 'rxjs';
 
 import { environment } from '../../../environments/environment';
+import { localExpiresAt } from '../auth/jwt';
 import { signInUrlTree } from '../auth/return-url';
 import { Account, JsonWebToken, RegisterRequest, RegisterResponse, SignInRequest } from '../models';
 import { ChatService } from './chat.service';
 import { ReportsService } from './reports.service';
+import { SimilarityService } from './similarity.service';
 
 export const AUTH_STORAGE_KEY = 'askdata.auth';
 
 /**
- * Gdzie trzymać token (D4). `sessionStorage` = do zamknięcia karty; przejście na `localStorage`
- * (sesja wspólna dla kart, przetrwa zamknięcie przeglądarki) to zmiana jednej linii w fabryce.
+ * Gdzie trzymać token (D4). `sessionStorage` = do zamknięcia karty, każda karta ma własną sesję.
+ * Przejście na `localStorage` (sesja wspólna dla kart) to **nie** tylko zmiana fabryki: trzeba
+ * też nasłuchiwać zdarzenia `storage` na `AUTH_STORAGE_KEY` – wylogowanie albo zalogowanie
+ * innego użytkownika w innej karcie musi wyczyścić stan tej karty (`signOut()` / nowa sesja),
+ * inaczej karta dalej pokazuje dane poprzedniego użytkownika.
  * Funkcja, a nie obiekt – sam dostęp do `sessionStorage` potrafi rzucić (np. zablokowane cookies).
  */
 export const AUTH_STORAGE = new InjectionToken<() => Storage>('AUTH_STORAGE', {
   providedIn: 'root',
   factory: () => () => sessionStorage,
 });
+
+/**
+ * Sesja w storage: token z backendu i lokalny termin końca (ms, zegar przeglądarki – patrz
+ * `localExpiresAt()`), żeby po odświeżeniu nie liczyć go od nowa z `expiresAt`.
+ */
+export interface StoredSession {
+  token: JsonWebToken;
+  localExpiresAt: number;
+}
 
 /** Zalogowany użytkownik: od razu z `JsonWebToken`, `userName` dociągany z `GET /accounts/me`. */
 export interface CurrentUser {
@@ -47,7 +61,9 @@ const MAX_TIMEOUT_MS = 2 ** 31 - 1;
 
 /**
  * Logowanie (moduł Accounts): token w storage (D4), stan w signals, automatyczne wylogowanie
- * o `expiresAt` (D5, brak refresh tokena). Nagłówek `Authorization` dokleja `authInterceptor`.
+ * po czasie ważności tokena (D5, brak refresh tokena) – termin liczony z zegara przeglądarki
+ * (`localExpiresAt()`), odporny na przestawiony zegar komputera. Nagłówek `Authorization`
+ * dokleja `authInterceptor`.
  */
 @Injectable({ providedIn: 'root' })
 export class AuthService {
@@ -56,18 +72,19 @@ export class AuthService {
   private readonly storage = inject(AUTH_STORAGE);
   private readonly chat = inject(ChatService);
   private readonly reports = inject(ReportsService);
+  private readonly similarity = inject(SimilarityService);
   private readonly url = `${environment.apiUrl}/accounts`;
 
-  private readonly _session = signal<JsonWebToken | null>(null);
+  private readonly _session = signal<StoredSession | null>(null);
   private readonly _account = signal<Account | null>(null);
   private readonly _sessionExpired = signal(false);
   private expiryTimer: ReturnType<typeof setTimeout> | undefined;
 
   /** Token do nagłówka `Authorization: Bearer …` albo `null`. */
-  readonly token = computed(() => this._session()?.accessToken ?? null);
+  readonly token = computed(() => this._session()?.token.accessToken ?? null);
   readonly isAuthenticated = computed(() => this._session() !== null);
   readonly currentUser = computed<CurrentUser | null>(() => {
-    const session = this._session();
+    const session = this._session()?.token;
     if (!session) {
       return null;
     }
@@ -126,7 +143,7 @@ export class AuthService {
   loadMe(): Observable<Account> {
     return this.http.get<Account>(`${this.url}/me`).pipe(
       tap((account) => {
-        if (account.id === this._session()?.userId) {
+        if (account.id === this._session()?.token.userId) {
           this._account.set(account);
         }
       }),
@@ -134,8 +151,9 @@ export class AuthService {
   }
 
   /**
-   * Wylogowanie: token, dane użytkownika, historia czatu i stan list (D9). Trwające wgrywanie
-   * pliku nie jest przerywane. Przejście na stronę logowania należy do wywołującego.
+   * Wylogowanie: token, dane użytkownika, historia czatu, stan list i podobieństwa (D9).
+   * Trwające wgrywanie pliku nie jest przerywane (jego wynik nie trafi do następnego
+   * użytkownika). Przejście na stronę logowania należy do wywołującego.
    */
   signOut(): void {
     clearTimeout(this.expiryTimer);
@@ -144,6 +162,30 @@ export class AuthService {
     this.removeStored();
     this.chat.reset();
     this.reports.clear();
+    this.similarity.clear();
+  }
+
+  /**
+   * Czy sesja jest ważna **teraz** (dla guardów). Timer wylogowania może się spóźnić, np. po
+   * uśpieniu laptopa – wtedy sesję po terminie kończy tu (jak `expireSession()`, ale bez
+   * nawigacji: przekierowanie zwraca guard).
+   */
+  hasValidSession(): boolean {
+    const session = this._session();
+    if (!session) {
+      return false;
+    }
+    if (!isExpired(session.localExpiresAt)) {
+      return true;
+    }
+    this.signOut();
+    this._sessionExpired.set(true);
+    return false;
+  }
+
+  /** Komunikat „Sesja wygasła” został pokazany – nie wraca przy kolejnym wejściu na logowanie. */
+  acknowledgeSessionExpired(): void {
+    this._sessionExpired.set(false);
   }
 
   /**
@@ -162,11 +204,12 @@ export class AuthService {
   }
 
   private startSession(token: JsonWebToken): void {
+    const session: StoredSession = { token, localExpiresAt: localExpiresAt(token) };
     this._account.set(null);
-    this._session.set(token);
+    this._session.set(session);
     this._sessionExpired.set(false);
-    this.store(token);
-    this.scheduleExpiry(token.expiresAt);
+    this.store(session);
+    this.scheduleExpiry(session.localExpiresAt);
   }
 
   /** Token z poprzedniego wejścia na stronę – tylko poprawny i jeszcze ważny. */
@@ -175,18 +218,19 @@ export class AuthService {
     if (!stored) {
       return;
     }
-    if (isExpired(stored.expiresAt)) {
+    if (isExpired(stored.localExpiresAt)) {
       this.removeStored();
       this._sessionExpired.set(true);
       return;
     }
     this._session.set(stored);
-    this.scheduleExpiry(stored.expiresAt);
+    this.scheduleExpiry(stored.localExpiresAt);
   }
 
+  /** `expiresAt` – lokalny termin w ms (`StoredSession.localExpiresAt`). */
   private scheduleExpiry(expiresAt: number): void {
     clearTimeout(this.expiryTimer);
-    const delay = Math.max(0, expiresAt * 1000 - Date.now());
+    const delay = Math.max(0, expiresAt - Date.now());
     this.expiryTimer = setTimeout(
       () => {
         if (isExpired(expiresAt)) {
@@ -199,7 +243,7 @@ export class AuthService {
     );
   }
 
-  private readStored(): JsonWebToken | null {
+  private readStored(): StoredSession | null {
     let value: unknown;
     try {
       const raw = this.storage().getItem(AUTH_STORAGE_KEY);
@@ -210,16 +254,16 @@ export class AuthService {
     } catch {
       value = null;
     }
-    if (isJsonWebToken(value)) {
+    if (isStoredSession(value)) {
       return value;
     }
     this.removeStored();
     return null;
   }
 
-  private store(token: JsonWebToken): void {
+  private store(session: StoredSession): void {
     try {
-      this.storage().setItem(AUTH_STORAGE_KEY, JSON.stringify(token));
+      this.storage().setItem(AUTH_STORAGE_KEY, JSON.stringify(session));
     } catch {
       // Brak dostępu do storage – sesja działa do odświeżenia strony.
     }
@@ -234,9 +278,21 @@ export class AuthService {
   }
 }
 
-/** `expiresAt` w sekundach Unix (backend: `ToUnixTimeSeconds()`). */
-function isExpired(expiresAt: number): boolean {
-  return expiresAt * 1000 <= Date.now();
+/** `localExpiresAt` w ms (zegar przeglądarki). */
+function isExpired(localExpiresAt: number): boolean {
+  return localExpiresAt <= Date.now();
+}
+
+/** Sesja w starym formacie (sam `JsonWebToken`) albo uszkodzona → `false` (trzeba się zalogować). */
+function isStoredSession(value: unknown): value is StoredSession {
+  const v = value as Partial<StoredSession> | null;
+  return (
+    typeof v === 'object' &&
+    v !== null &&
+    typeof v.localExpiresAt === 'number' &&
+    Number.isFinite(v.localExpiresAt) &&
+    isJsonWebToken(v.token)
+  );
 }
 
 function isJsonWebToken(value: unknown): value is JsonWebToken {
