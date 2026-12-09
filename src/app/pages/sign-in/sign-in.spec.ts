@@ -171,12 +171,26 @@ describe('SignIn', () => {
   it('po wygaśnięciu sesji wyjaśnia, czemu trzeba się zalogować', async () => {
     storeSession(jwt({ expiresAt: Math.floor(Date.now() / 1000) - 5 }));
     await setup();
-    expect(el.querySelector('[role="status"]')?.textContent).toContain('Sesja wygasła');
+    const notice = el.querySelector<HTMLElement>('[role="status"]')!;
+    expect(notice.textContent).toContain('Sesja wygasła');
+    // Poprzednia strona zniknęła – fokus na komunikacie, a nie na <body>.
+    expect(document.activeElement).toBe(notice);
+  });
+
+  it('zwykłe wejście: bez komunikatu o sesji i bez przenoszenia fokusu', async () => {
+    await setup();
+    expect(el.querySelector('.notice')).toBeNull();
+    expect(document.activeElement).toBe(document.body);
+  });
+
+  it('nagłówek strony może przyjąć fokus (cel po „Wyloguj”)', async () => {
+    await setup();
+    expect(el.querySelector('h1')?.getAttribute('tabindex')).toBe('-1');
   });
 
   it('link do rejestracji przenosi returnUrl', async () => {
     await setup();
     const link = el.querySelector<HTMLAnchorElement>('a[href^="/register"]');
-    expect(link?.textContent).toContain('Zarejestruj się');
+    expect(link?.textContent).toContain('Załóż konto');
   });
 });

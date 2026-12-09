@@ -95,5 +95,40 @@ describe('Header', () => {
       expect(el.querySelector('nav')).toBeNull();
       expect(el.querySelector('.logout')).toBeNull();
     });
+
+    describe('fokus po „Wyloguj”', () => {
+      let main: HTMLElement;
+
+      beforeEach(() => {
+        main = document.createElement('main');
+        main.id = 'main';
+        main.tabIndex = -1;
+        document.body.append(el, main);
+      });
+
+      afterEach(() => {
+        main.remove();
+        el.remove();
+      });
+
+      async function signOutWithKeyboard(): Promise<void> {
+        const button = el.querySelector<HTMLButtonElement>('button.logout')!;
+        button.focus();
+        button.click();
+        await fixture.whenStable();
+        await fixture.whenStable();
+      }
+
+      it('trafia na nagłówek strony logowania, nie na <body>', async () => {
+        main.innerHTML = '<h1 tabindex="-1">Zaloguj się</h1>';
+        await signOutWithKeyboard();
+        expect(document.activeElement).toBe(main.querySelector('h1'));
+      });
+
+      it('bez nagłówka z tabindex – na <main>', async () => {
+        await signOutWithKeyboard();
+        expect(document.activeElement).toBe(main);
+      });
+    });
   });
 });

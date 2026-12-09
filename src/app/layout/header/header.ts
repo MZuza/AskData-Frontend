@@ -1,4 +1,12 @@
-import { ChangeDetectionStrategy, Component, computed, inject } from '@angular/core';
+import { DOCUMENT } from '@angular/common';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  Injector,
+  afterNextRender,
+  computed,
+  inject,
+} from '@angular/core';
 import { Router, RouterLink, RouterLinkActive } from '@angular/router';
 
 import { environment } from '../../../environments/environment';
@@ -20,6 +28,8 @@ interface NavLink {
 export class Header {
   private readonly auth = inject(AuthService);
   private readonly router = inject(Router);
+  private readonly injector = inject(Injector);
+  private readonly document = inject(DOCUMENT);
 
   protected readonly links: NavLink[] = [
     { path: '/reports', label: 'Sprawozdania' },
@@ -38,8 +48,20 @@ export class Header {
     return user?.userName ?? user?.email ?? '';
   });
 
+  /**
+   * Przycisk „Wyloguj” znika razem z nawigacją, więc po przejściu fokus przenosimy na nagłówek
+   * strony logowania (zapasowo na `<main>`), żeby nie spadł na `<body>`.
+   */
   protected signOut(): void {
     this.auth.signOut();
-    void this.router.navigateByUrl(SIGN_IN_PATH);
+    void this.router.navigateByUrl(SIGN_IN_PATH).then(() =>
+      afterNextRender(
+        () => {
+          const main = this.document.getElementById('main');
+          (main?.querySelector<HTMLElement>('h1[tabindex]') ?? main)?.focus();
+        },
+        { injector: this.injector },
+      ),
+    );
   }
 }

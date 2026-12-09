@@ -58,7 +58,7 @@ Fakty z backendu (API.md, przegląd 2026-12-09): `sign-in` → `JsonWebToken` (`
       Pliki: `pages/register/register.ts/.html/.scss/.spec.ts`
 - [x] **1b.8** `programista` – header: e-mail / `userName` zalogowanego i przycisk „Wyloguj”; bez nawigacji, gdy niezalogowany. Wylogowanie czyści stan użytkownika: `ChatService.reset()` + historia czatu z `sessionStorage`, upload w toku wg D9.
       Pliki: `layout/header/header.ts/.html/.scss/.spec.ts`, `core/services/auth.service.ts` (koordynacja z `dostepnosc-ux`, która teraz pracuje na szablonach)
-- [ ] **1b.9** `dostepnosc-ux` – formularze logowania/rejestracji: `<label>`, `autocomplete="email" / "current-password" / "new-password"`, błędy pól przez `aria-describedby`, błąd serwera w `role="alert"`, fokus na pierwszym błędnym polu, przycisk „Pokaż hasło”, teksty po polsku; przycisk „Wyloguj” w headerze dostępny z klawiatury.
+- [x] **1b.9** `dostepnosc-ux` – formularze logowania/rejestracji: `<label>`, `autocomplete="email" / "current-password" / "new-password"`, błędy pól przez `aria-describedby`, błąd serwera w `role="alert"`, fokus na pierwszym błędnym polu, przycisk „Pokaż hasło”, teksty po polsku; przycisk „Wyloguj” w headerze dostępny z klawiatury.
       Pliki: szablony/style z 1b.6–1b.8
 - [ ] **1b.10** `tester` – testy (serwis, interceptor, guardy, strony) + ręcznie z prawdziwym backendem (`docker compose up -d`, D6): logowanie `admin@admin.com`, złe hasło, rejestracja, odświeżenie strony z ważnym i z przeterminowanym tokenem, `401` po ręcznym usunięciu tokena, powrót pod `returnUrl`.
 - [ ] **1b.11** `recenzent` – przegląd: token nie wycieka do obcych adresów, brak open redirect w `returnUrl`, sprzątanie stanu przy wylogowaniu, brak pętli przekierowań przy `401`

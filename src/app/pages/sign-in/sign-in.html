@@ -1,9 +1,11 @@
 <section class="card" aria-labelledby="sign-in-title">
-  <h1 id="sign-in-title">Zaloguj się</h1>
+  <!-- tabindex="-1": tu trafia fokus po „Wyloguj” (przycisk w nagłówku znika). -->
+  <h1 id="sign-in-title" tabindex="-1">Zaloguj się</h1>
   <p class="lead">Sprawozdania i czat są dostępne po zalogowaniu.</p>
 
   @if (sessionExpired()) {
-    <p class="notice" role="status">Sesja wygasła. Zaloguj się ponownie.</p>
+    <!-- Fokus po automatycznym wylogowaniu – czytnik od razu wyjaśnia, czemu tu jesteśmy. -->
+    <p class="notice" role="status" tabindex="-1">Sesja wygasła. Zaloguj się ponownie.</p>
   }
 
   @if (serverError(); as message) {
@@ -63,6 +65,6 @@
 
   <p class="alt">
     Nie masz konta?
-    <a routerLink="/register" queryParamsHandling="preserve">Zarejestruj się</a>
+    <a routerLink="/register" queryParamsHandling="preserve">Załóż konto</a>
   </p>
 </section>

@@ -51,6 +51,14 @@ export class SignIn {
   /** Sesja skończyła się sama (czas / 401) – wyjaśnienie, czemu użytkownik tu trafił. */
   protected readonly sessionExpired = this.auth.sessionExpired;
 
+  constructor() {
+    // Po wylogowaniu przez czas / 401 fokus zostałby na `<body>` (strona, na której był,
+    // zniknęła) – przenosimy go na komunikat, żeby czytnik ekranu go odczytał.
+    if (this.sessionExpired()) {
+      focusAfterRender(this.host.nativeElement, '.notice', this.injector);
+    }
+  }
+
   protected emailError(): string | null {
     const control = this.form.controls.email;
     if (!this.submitted() || control.valid) return null;
