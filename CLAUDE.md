@@ -57,6 +57,19 @@ src/app/
 - Testy Vitest obok plików; serwisy testowane przez `HttpTestingController`.
 - Formatowanie: Prettier.
 
+## Zespół agentów (`.claude/agents/`)
+
+| Agent            | Rola                                                                  | Co może zmieniać                             |
+| ---------------- | --------------------------------------------------------------------- | -------------------------------------------- |
+| `kierownik`      | następne kroki z planu, podział na zadania, pilnowanie `docs/PLAN.md` | tylko `docs/PLAN.md`                         |
+| `programista`    | implementacja funkcji i poprawek, z testami                           | kod aplikacji                                |
+| `recenzent`      | przegląd zmian: błędy, rxjs, HTTP, konwencje                          | nic (raport)                                 |
+| `tester`         | testy i build, luki w testach, nowe testy                             | `*.spec.ts`, `core/testing/`                 |
+| `dostepnosc-ux`  | dostępność, UX, polskie teksty                                        | szablony, style, drobne ARIA                 |
+| `integrator-api` | zgodność z backendem (`../AskData-Backend` tylko do odczytu)          | `docs/API.md`, `core/models/`, `core/mocks/` |
+
+Typowy cykl: `kierownik` → `programista` → `tester` + `recenzent` (+ `dostepnosc-ux` przy widokach) → poprawki → commit w głównej sesji. Agenci nie commitują.
+
 ## Zasady pracy
 
 - Przed rozpoczęciem pracy sprawdź w [docs/PLAN.md](docs/PLAN.md), na jakim etapie jest projekt.
