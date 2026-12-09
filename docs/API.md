@@ -5,7 +5,7 @@
 > Każda zmiana tutaj → aktualizacja modeli w `src/app/core/models/` i mocków w `src/app/core/mocks/`.
 
 Backend: **.NET 10**, repo `AskData-Backend` (modularny monolit, Postgres w Dockerze na porcie `5435`).
-Stan backendu (przegląd 2026-12-09, ostatni commit 2026-11-25): są moduły **Accounts** (logowanie) i **Media** (`v1/media-files`: upload do RustFS/S3, pobieranie, OCR przez kontener Tesseract). Endpointów sprawozdań, czatu i podobieństwa jeszcze nie ma.
+Stan backendu (przegląd 2026-12-09, ostatni commit `db06188` z 2026-11-25 – bez nowych commitów): są moduły **Accounts** (logowanie) i **Media** (`v1/media-files`: upload do RustFS/S3, pobieranie, OCR przez kontener Tesseract). Endpointów sprawozdań, czatu i podobieństwa jeszcze nie ma.
 
 Bazowy adres: `environment.apiUrl`
 
@@ -23,18 +23,31 @@ Format: JSON, pola w `camelCase`, daty w ISO 8601. CORS w backendzie: dowolne or
 Każda odpowiedź `4xx/5xx` (`ErrorResponse`):
 
 ```json
-{ "errors": [{ "code": "invalid_credentials", "message": "Nieprawidłowy e-mail lub hasło." }] }
+{ "errors": [{ "code": "invalid_credentials", "message": "Invalid email or password." }] }
 ```
 
 Frontend: `ApiError` + `errorMessage()` / `isNotFound()` w `core/models/api-error.ts`.
 
-Jak backend mapuje błędy dziś (zweryfikowane w `ExceptionToResponseMapper`):
+Jak backend mapuje błędy dziś (zweryfikowane w `ExceptionToResponseMapper`, `ErrorHandlerMiddleware`):
 
-- walidacja (FluentValidation) → `400`, `code` = nazwa pola w `snake_case` (np. `email`, `password`);
+- walidacja (FluentValidation, uruchamiana w `CommandDispatcher`) → `400`, `code` = nazwa pola w `snake_case` (np. `email`, `password`, `user_name`); jedno pole może dać kilka błędów z tym samym `code`;
 - każdy `BusinessException` → `400` – **także „nie znaleziono”** (kody `<encja>_not_found`, np. `user_not_found`). Frontend rozpoznaje to przez `isNotFound()` (404 albo kod `*_not_found`), więc zadziała i dziś, i po ewentualnej zmianie na `404`;
-- `401` (JwtBearer) przychodzi **bez body** – frontend pokazuje wtedy własny komunikat o wygasłej sesji;
+- `401` (JwtBearer: brak / zły / przeterminowany token) i `403` (zła rola) przychodzą **bez body** – frontend pokazuje wtedy własny komunikat;
 - inne wyjątki → `500`, `code: "error"`;
-- `message` jest po angielsku i frontend wyświetla go wprost (patrz otwarte pytania).
+- **wyjątek od formatu:** puste / brakujące pole albo niepoprawny JSON odrzuca już ASP.NET przed FluentValidation (endpointy Ardalis mają `[ApiController]`, a `Nullable` jest włączone, więc `string` w rekordzie = pole wymagane) → `400` jako `ValidationProblemDetails`, nie `ErrorResponse`:
+
+  ```json
+  {
+    "type": "https://tools.ietf.org/html/rfc9110#section-15.5.1",
+    "title": "One or more validation errors occurred.",
+    "status": 400,
+    "errors": { "Email": ["The Email field is required."] }
+  }
+  ```
+
+  (wniosek z kodu, do potwierdzenia na działającym backendzie). `errorMessage()` obsługuje oba kształty – klucze pól zamienia na `snake_case` (`Email` → `email`) i tłumaczy jak kody walidacji.
+
+**Komunikaty (D7):** backend zwraca `message` po angielsku. Frontend tłumaczy po `code` (słownik `ERROR_MESSAGES` w `core/models/api-error.ts`), a `message` z backendu pokazuje tylko dla kodów spoza słownika. Nowy kod w backendzie → wpis w słowniku.
 
 ### Stronicowanie
 
@@ -46,27 +59,64 @@ Listy zwracają `PagedResult<T>`, query `page` (od 1) i `pageSize`:
 
 ### Logowanie (moduł Accounts, `v1/accounts`)
 
-| Metoda | Ścieżka                      | Opis                                                                                                          |
-| ------ | ---------------------------- | ------------------------------------------------------------------------------------------------------------- |
-| `POST` | `/accounts/sign-in`          | `{ email, password }` → `JsonWebToken` (anonimowy)                                                            |
-| `POST` | `/accounts/register`         | `{ email, password }` (hasło min. 6 znaków) → `200 { userId }` – **bez tokena**, logujemy się drugim żądaniem |
-| `POST` | `/accounts/reset-password`   | reset hasła                                                                                                   |
-| `GET`  | `/accounts/me`               | `{ id, email, userName, roles[], createdAt }`                                                                 |
-| `PUT`  | `/accounts/change-user-name` | `{ userName }`                                                                                                |
-| `GET`  | `/accounts`                  | `PagedResult<{ id, email, userName, createdAt }>`                                                             |
+Zweryfikowane w kodzie backendu (`src/Modules/Accounts/**`, `src/Shared/**/Auth`), stan z commita `db06188`.
+
+| Metoda | Ścieżka                      | Dostęp            | Body → odpowiedź                                                                                   |
+| ------ | ---------------------------- | ----------------- | -------------------------------------------------------------------------------------------------- |
+| `POST` | `/accounts/sign-in`          | anonimowy         | `SignInRequest { email, password }` → `200 JsonWebToken`                                           |
+| `POST` | `/accounts/register`         | anonimowy         | `RegisterRequest { email, password }` → `200 { userId }` – **bez tokena**                          |
+| `POST` | `/accounts/reset-password`   | anonimowy         | `{ email, password }` → `200` bez body (ustawia hasło bez weryfikacji – tylko dev)                 |
+| `GET`  | `/accounts/me`               | token             | → `200 Account { id, email, userName, roles[], createdAt }`                                        |
+| `PUT`  | `/accounts/change-user-name` | token             | `{ userName }` (3–25 liter a–z/A–Z) → `200 { userId }`                                             |
+| `GET`  | `/accounts`                  | token, rola Admin | query `page`, `pageSize` (1–100, domyślnie 20) → `PagedResult<{ id, email, userName, createdAt }>` |
+
+Modele: `core/models/auth.ts` (`SignInRequest`, `RegisterRequest`, `RegisterResponse`, `JsonWebToken`, `Account`). Identyfikatory to `Guid` (string), `createdAt` w ISO 8601 UTC.
 
 `JsonWebToken`:
 
 ```json
-{ "accessToken": "eyJ…", "expiresAt": 1764072000, "userId": "…", "email": "…", "roles": ["…"] }
+{
+  "accessToken": "eyJ…",
+  "expiresAt": 1764072000,
+  "userId": "0b9e5a3c-…",
+  "email": "admin@admin.com",
+  "roles": ["Admin"]
+}
 ```
 
-Pozostałe endpointy wymagają nagłówka `Authorization: Bearer <accessToken>`.
+- `expiresAt` to **sekundy** Unix (`ToUnixTimeSeconds()`), ważność `auth:ExpiryMinutes` = 60 min, brak refresh tokena. JwtBearer ma `ClockSkew` 30 s – token działa jeszcze do 30 s po `expiresAt`; frontend wylogowuje się równo z `expiresAt`.
+- `email` w pisowni z rejestracji (logowanie nie rozróżnia wielkości liter e-maila; hasło – tak).
+- Role: `"Admin"`, `"User"` (`USER_ROLES`). Rejestracja nadaje `User`.
+- Pozostałe endpointy (Media, docelowo Reports / Chat) wymagają nagłówka `Authorization: Bearer <accessToken>`.
 
-`expiresAt` to **sekundy** Unix (`ToUnixTimeSeconds()`), ważność 60 min, brak refresh tokena.
-Konta w dev (seeder): `admin@admin.com` / `Admin123!`, `Uzytkownik@test1.com` / `Uzytkownik1`.
+**Rejestracja i hasło.** Kolejność sprawdzeń w backendzie:
 
-Health: `GET /health/live`, `GET /health/ready`.
+1. walidacja modelu ASP.NET: brak / puste `email` lub `password` → `400 ValidationProblemDetails`;
+2. FluentValidation (`RegisterUserValidator`): e-mail z jedną `@` nie na początku ani końcu (`code: "email"`), hasło min. **6 znaków** (`code: "password"`) – oba błędy naraz;
+3. zajęty e-mail (bez względu na wielkość liter) → `email_already_in_use`;
+4. ASP.NET Identity (`UserManager.CreateAsync`): hasło musi mieć **cyfrę 0–9** i **małą literę a–z** (polskie litery się nie liczą; wielka litera i znak specjalny niewymagane). Dopiero gdy hasło przejdzie: `UserName` = e-mail, więc e-mail może zawierać tylko `a–z A–Z 0–9 - . _ @ +`. Wszystkie te błędy → **jeden** kod `user_creation_failed`, powody sklejone w `message` (`"Could not create the account: Passwords must have at least one digit ('0'-'9').; …"`).
+
+Frontend sprawdza reguły hasła przed wysłaniem: `passwordRuleViolations()` + `PASSWORD_RULE_MESSAGES` w `core/models/auth.ts`.
+
+**Kody błędów Accounts** (wszystkie `400`; polski tekst w `ERROR_MESSAGES`):
+
+| `code`                  | Kiedy                                                                    |
+| ----------------------- | ------------------------------------------------------------------------ |
+| `invalid_credentials`   | `sign-in`: nieznany e-mail albo złe hasło – **`400`, nie `401`**         |
+| `email_already_in_use`  | `register`: e-mail zajęty                                                |
+| `user_creation_failed`  | `register`: reguły Identity (cyfra / mała litera, znaki e-maila)         |
+| `user_not_found`        | `me`, `change-user-name` (konto usunięte), `reset-password` (zły e-mail) |
+| `password_reset_failed` | `reset-password`: reguły Identity                                        |
+| `email`, `password`     | FluentValidation (format e-maila, długość hasła)                         |
+| `user_name`             | FluentValidation w `change-user-name`                                    |
+
+`GET /accounts/me` i `PUT /accounts/change-user-name` bez ważnego tokena → `401` bez body; `GET /accounts` bez roli Admin → `403` bez body.
+
+Konta w dev (seeder `AccountsSeeder`): `admin@admin.com` / `Admin123!` (Admin), `Uzytkownik@test1.com` / `Uzytkownik1` (User).
+
+**Mock** (`core/mocks`): `sign-in`, `register`, `me` z tymi samymi kontami, kodami, statusami i angielskimi komunikatami co backend; token to dowolny string, `expiresAt` w sekundach (`MOCK_API_CONFIG.tokenLifetimeMinutes`, domyślnie 60). `MOCK_API_CONFIG.requireAuth` (domyślnie `false`, do czasu `AuthService` i interceptora) – gdy `true`, wszystko poza `sign-in` / `register` bez `Bearer <ważny token>` dostaje `401` bez body. `GET /accounts/me` wymaga tokena zawsze. Konta zarejestrowane w mocku znikają po odświeżeniu strony.
+
+Health (anonimowe): `GET /health/live` → `{ "status": "live" }`, `GET /health/ready` → `{ "status": "ready" }`.
 
 ---
 
@@ -215,7 +265,9 @@ Odpowiedź `200`:
 - Kto robi moduł Reports i czy można ruszyć wspólny kod (konwerter enumów, 404/403, przeniesienie storage z Media, obraz Postgresa z pgvector)?
 - Reports korzysta z modułu Media (plik jako `MediaFile`) czy ma własne przechowywanie?
 - `404` dla „nie znaleziono” czy zostaje `400` + `report_not_found`? (frontend obsłuży oba)
-- Komunikaty błędów po polsku w backendzie czy frontend tłumaczy po `code`?
+- Komunikaty błędów: frontend tłumaczy po `code` (D7) – prośba o stabilne kody zamiast sklejonego `user_creation_failed` (patrz niżej).
+- `user_creation_failed` skleja różne przyczyny w jednym `message` po angielsku – czy backend może zwracać osobny błąd na każdy `IdentityError` (np. `code` z `IdentityError.Code` w `snake_case`: `password_requires_digit`, `password_requires_lower`, `invalid_user_name`)?
+- Puste pola / zły JSON zwracają `ValidationProblemDetails` zamiast `ErrorResponse` – czy ujednolicić (`InvalidModelStateResponseFactory` → `ErrorResponse`, kody `snake_case`)?
 - Widoczność: prowadzący widzi tylko swoje sprawozdania (filtr po `CreatedBy`, jak w Media) czy wszystkie?
 - Limity uploadu: frontend blokuje pliki > 20 MB, Media ma 50 MB na plik i 55 MB na całe żądanie – przy kilku plikach naraz limit żądania trzeba podnieść.
 - Ekstrakcja tekstu per strona (np. PdfPig + OCR tylko dla stron bez tekstu) i dostawca LLM / embeddingów (lokalnie czy API – dane osobowe studentów).

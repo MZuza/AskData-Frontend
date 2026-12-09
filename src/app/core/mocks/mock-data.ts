@@ -1,4 +1,9 @@
-import { ReportDetails, SimilarPair } from '../models';
+import { Account, ReportDetails, SimilarPair, USER_ROLES } from '../models';
+
+/** Konto w `MockDb` – `Account` z `GET /accounts/me` + hasło (tylko w mocku). */
+export interface MockAccount extends Account {
+  password: string;
+}
 
 /** Fikcyjne sprawozdania – dane osobowe są zmyślone. */
 export function seedReports(): ReportDetails[] {
@@ -234,6 +239,31 @@ export function seedSimilarPairs(): SimilarPair[] {
       a: { id: 'r_03', filename: 'Wisniewski_lab3.pdf', author: 'Piotr Wiśniewski' },
       b: { id: 'r_04', filename: 'Zielinska_lab4.pdf', author: 'Maria Zielińska' },
       score: 0.84,
+    },
+  ];
+}
+
+/**
+ * Konta z seedera backendu (`AccountsSeeder`): te same e-maile, hasła i role.
+ * `userName` = e-mail, jak po `User.Create()` w backendzie.
+ */
+export function seedAccounts(): MockAccount[] {
+  return [
+    {
+      id: '0b9e5a3c-2f1d-4c7e-9a10-000000000001',
+      email: 'admin@admin.com',
+      userName: 'admin@admin.com',
+      roles: [USER_ROLES.admin],
+      createdAt: '2026-11-25T13:17:39Z',
+      password: 'Admin123!',
+    },
+    {
+      id: '0b9e5a3c-2f1d-4c7e-9a10-000000000002',
+      email: 'Uzytkownik@test1.com',
+      userName: 'Uzytkownik@test1.com',
+      roles: [USER_ROLES.user],
+      createdAt: '2026-11-25T13:17:39Z',
+      password: 'Uzytkownik1',
     },
   ];
 }

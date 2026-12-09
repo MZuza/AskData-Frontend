@@ -1,12 +1,27 @@
-import { HttpClient, provideHttpClient, withInterceptors } from '@angular/common/http';
+import {
+  HttpClient,
+  HttpErrorResponse,
+  provideHttpClient,
+  withInterceptors,
+} from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
 import { firstValueFrom, lastValueFrom, toArray } from 'rxjs';
 
 import { environment } from '../../../environments/environment';
-import { ChatResponse, PagedResult, Report, ReportDetails, SimilarPair } from '../models';
+import {
+  Account,
+  ChatResponse,
+  JsonWebToken,
+  PagedResult,
+  RegisterResponse,
+  Report,
+  ReportDetails,
+  SimilarPair,
+  errorMessage,
+} from '../models';
 import { ReportsService } from '../services/reports.service';
-import { MOCK_API_CONFIG } from './mock-api.config';
+import { MOCK_API_CONFIG, MockApiConfig } from './mock-api.config';
 import { mockApiInterceptor } from './mock-api.interceptor';
 
 describe('mockApiInterceptor', () => {
@@ -19,7 +34,15 @@ describe('mockApiInterceptor', () => {
       providers: [
         provideHttpClient(withInterceptors([mockApiInterceptor])),
         provideHttpClientTesting(),
-        { provide: MOCK_API_CONFIG, useValue: { latencyMs: 0, processingMs: 0 } },
+        {
+          provide: MOCK_API_CONFIG,
+          useValue: {
+            latencyMs: 0,
+            processingMs: 0,
+            tokenLifetimeMinutes: 60,
+            requireAuth: false,
+          } satisfies MockApiConfig,
+        },
       ],
     });
     http = TestBed.inject(HttpClient);
@@ -146,5 +169,280 @@ describe('mockApiInterceptor', () => {
   it('przepuszcza żądania spoza API', () => {
     http.get('/assets/config.json').subscribe();
     backend.expectOne('/assets/config.json').flush({});
+  });
+});
+
+describe('mockApiInterceptor – Accounts', () => {
+  const api = environment.apiUrl;
+  let http: HttpClient;
+  let backend: HttpTestingController;
+
+  function setup(config: Partial<MockApiConfig> = {}): void {
+    TestBed.configureTestingModule({
+      providers: [
+        provideHttpClient(withInterceptors([mockApiInterceptor])),
+        provideHttpClientTesting(),
+        {
+          provide: MOCK_API_CONFIG,
+          useValue: {
+            latencyMs: 0,
+            processingMs: 0,
+            tokenLifetimeMinutes: 60,
+            requireAuth: false,
+            ...config,
+          } satisfies MockApiConfig,
+        },
+      ],
+    });
+    http = TestBed.inject(HttpClient);
+    backend = TestBed.inject(HttpTestingController);
+  }
+
+  afterEach(() => {
+    backend.verify();
+    vi.useRealTimers();
+  });
+
+  function signIn(email: string, password: string): Promise<JsonWebToken> {
+    return firstValueFrom(http.post<JsonWebToken>(`${api}/accounts/sign-in`, { email, password }));
+  }
+
+  function register(email: string, password: string): Promise<RegisterResponse> {
+    return firstValueFrom(
+      http.post<RegisterResponse>(`${api}/accounts/register`, { email, password }),
+    );
+  }
+
+  function me(token?: string): Promise<Account> {
+    const headers: Record<string, string> = token ? { Authorization: `Bearer ${token}` } : {};
+    return firstValueFrom(http.get<Account>(`${api}/accounts/me`, { headers }));
+  }
+
+  function failure(promise: Promise<unknown>): Promise<HttpErrorResponse> {
+    return promise.then(
+      () => {
+        throw new Error('Oczekiwano błędu HTTP');
+      },
+      (e: unknown) => e as HttpErrorResponse,
+    );
+  }
+
+  describe('POST /accounts/sign-in', () => {
+    it('loguje konta z seedera backendu i zwraca JsonWebToken z expiresAt w sekundach', async () => {
+      setup({ tokenLifetimeMinutes: 15 });
+      const before = Math.floor(Date.now() / 1000);
+
+      const admin = await signIn('admin@admin.com', 'Admin123!');
+      expect(admin).toEqual({
+        accessToken: expect.any(String),
+        expiresAt: expect.any(Number),
+        userId: expect.stringMatching(/^[0-9a-f-]{36}$/),
+        email: 'admin@admin.com',
+        roles: ['Admin'],
+      });
+      expect(admin.expiresAt).toBeGreaterThanOrEqual(before + 15 * 60);
+      expect(admin.expiresAt).toBeLessThan(before + 15 * 60 + 5);
+
+      const user = await signIn('uzytkownik@TEST1.com', 'Uzytkownik1');
+      expect(user.email).toBe('Uzytkownik@test1.com');
+      expect(user.roles).toEqual(['User']);
+    });
+
+    it('złe hasło lub nieznany e-mail → 400 invalid_credentials (nie 401)', async () => {
+      setup();
+      for (const [email, password] of [
+        ['admin@admin.com', 'admin123!'],
+        ['nikt@example.com', 'Admin123!'],
+      ]) {
+        const err = await failure(signIn(email, password));
+        expect(err.status).toBe(400);
+        expect(err.error).toEqual({
+          errors: [{ code: 'invalid_credentials', message: 'Invalid email or password.' }],
+        });
+        expect(errorMessage(err)).toBe('Nieprawidłowy e-mail lub hasło.');
+      }
+    });
+
+    it('niepoprawny e-mail → 400 z kodem pola email (FluentValidation)', async () => {
+      setup();
+      const err = await failure(signIn('admin', 'Admin123!'));
+      expect(err.status).toBe(400);
+      expect(err.error).toEqual({
+        errors: [{ code: 'email', message: "'Email' is not a valid email address." }],
+      });
+    });
+
+    it('puste pola → 400 ValidationProblemDetails (walidacja modelu ASP.NET)', async () => {
+      setup();
+      const err = await failure(signIn('  ', ''));
+      expect(err.status).toBe(400);
+      expect(err.error).toMatchObject({
+        title: 'One or more validation errors occurred.',
+        status: 400,
+        errors: {
+          Email: ['The Email field is required.'],
+          Password: ['The Password field is required.'],
+        },
+      });
+      expect(errorMessage(err)).toBe(
+        'Podaj poprawny adres e-mail. Hasło musi mieć co najmniej 6 znaków.',
+      );
+    });
+  });
+
+  describe('POST /accounts/register', () => {
+    it('zakłada konto (200 { userId }, bez tokena), po czym można się zalogować', async () => {
+      setup();
+      const res = await register('nowy@uczelnia.pl', 'tajne1');
+      expect(res).toEqual({ userId: expect.stringMatching(/^[0-9a-f-]{36}$/) });
+
+      const token = await signIn('nowy@uczelnia.pl', 'tajne1');
+      expect(token.userId).toBe(res.userId);
+      expect(token.roles).toEqual(['User']);
+    });
+
+    it('zajęty e-mail (bez względu na wielkość liter) → 400 email_already_in_use', async () => {
+      setup();
+      const err = await failure(register('ADMIN@admin.com', 'haslo123'));
+      expect(err.status).toBe(400);
+      expect(err.error).toEqual({
+        errors: [
+          { code: 'email_already_in_use', message: "Email 'ADMIN@admin.com' is already in use." },
+        ],
+      });
+    });
+
+    it('niepoprawny e-mail i za krótkie hasło → 400 z dwoma błędami pól', async () => {
+      setup();
+      const err = await failure(register('a@', 'ab1'));
+      expect(err.status).toBe(400);
+      expect(err.error).toEqual({
+        errors: [
+          { code: 'email', message: "'Email' is not a valid email address." },
+          {
+            code: 'password',
+            message:
+              "The length of 'Password' must be at least 6 characters. You entered 3 characters.",
+          },
+        ],
+      });
+    });
+
+    it.each([
+      ['abcdef', "Passwords must have at least one digit ('0'-'9')."],
+      ['ABCDEF1', "Passwords must have at least one lowercase ('a'-'z')."],
+      [
+        'ABCDEF',
+        "Passwords must have at least one digit ('0'-'9').; Passwords must have at least one lowercase ('a'-'z').",
+      ],
+    ])('hasło „%s” bez reguł Identity → 400 user_creation_failed', async (password, reason) => {
+      setup();
+      const err = await failure(register('ktos@uczelnia.pl', password));
+      expect(err.status).toBe(400);
+      expect(err.error).toEqual({
+        errors: [
+          { code: 'user_creation_failed', message: `Could not create the account: ${reason}` },
+        ],
+      });
+    });
+
+    it('e-mail ze znakami spoza nazwy użytkownika Identity → 400 user_creation_failed', async () => {
+      setup();
+      const err = await failure(register('łucja@uczelnia.pl', 'haslo123'));
+      expect(err.error).toMatchObject({ errors: [{ code: 'user_creation_failed' }] });
+    });
+
+    it('brak pola → 400 ValidationProblemDetails', async () => {
+      setup();
+      const err = await failure(
+        firstValueFrom(http.post(`${api}/accounts/register`, { email: 'a@b.pl' })),
+      );
+      expect(err.status).toBe(400);
+      expect(err.error).toMatchObject({
+        errors: { Password: ['The Password field is required.'] },
+      });
+    });
+  });
+
+  describe('GET /accounts/me', () => {
+    it('zwraca konto właściciela tokena (bez hasła)', async () => {
+      setup();
+      const token = await signIn('Uzytkownik@test1.com', 'Uzytkownik1');
+      expect(await me(token.accessToken)).toEqual({
+        id: token.userId,
+        email: 'Uzytkownik@test1.com',
+        userName: 'Uzytkownik@test1.com',
+        roles: ['User'],
+        createdAt: '2026-11-25T13:17:39Z',
+      });
+    });
+
+    it('bez tokena lub z nieznanym tokenem → 401 bez body (także przy requireAuth: false)', async () => {
+      setup({ requireAuth: false });
+      for (const token of [undefined, 'zmyslony']) {
+        const err = await failure(me(token));
+        expect(err.status).toBe(401);
+        expect(err.error).toBeNull();
+      }
+    });
+  });
+
+  describe('requireAuth', () => {
+    it('false (domyślnie) – pozostałe endpointy działają bez tokena', async () => {
+      setup({ requireAuth: false });
+      expect(await firstValueFrom(http.get<string[]>(`${api}/reports/groups`))).toEqual([
+        'L3',
+        'L4',
+      ]);
+    });
+
+    it('true – bez tokena 401 bez body, z ważnym tokenem 200', async () => {
+      setup({ requireAuth: true });
+      const err = await failure(firstValueFrom(http.get(`${api}/reports`)));
+      expect(err.status).toBe(401);
+      expect(err.error).toBeNull();
+      expect(errorMessage(err)).toContain('Zaloguj się ponownie');
+
+      const { accessToken } = await signIn('admin@admin.com', 'Admin123!');
+      const page = await firstValueFrom(
+        http.get<PagedResult<Report>>(`${api}/reports`, {
+          headers: { Authorization: `Bearer ${accessToken}` },
+        }),
+      );
+      expect(page.totalCount).toBe(5);
+    });
+
+    it('true – sign-in i register nie wymagają tokena', async () => {
+      setup({ requireAuth: true });
+      await expect(register('anonim@uczelnia.pl', 'haslo123')).resolves.toHaveProperty('userId');
+      await expect(signIn('anonim@uczelnia.pl', 'haslo123')).resolves.toHaveProperty('accessToken');
+    });
+
+    it('true – zły schemat nagłówka → 401', async () => {
+      setup({ requireAuth: true });
+      const { accessToken } = await signIn('admin@admin.com', 'Admin123!');
+      const err = await failure(
+        firstValueFrom(http.get(`${api}/reports`, { headers: { Authorization: accessToken } })),
+      );
+      expect(err.status).toBe(401);
+    });
+
+    it('true – token po expiresAt (+30 s tolerancji jak ClockSkew backendu) → 401', async () => {
+      vi.useFakeTimers({ toFake: ['Date'] });
+      setup({ requireAuth: true, tokenLifetimeMinutes: 1 });
+      const { accessToken, expiresAt } = await signIn('admin@admin.com', 'Admin123!');
+      const get = () =>
+        firstValueFrom(
+          http.get<string[]>(`${api}/reports/groups`, {
+            headers: { Authorization: `Bearer ${accessToken}` },
+          }),
+        );
+
+      vi.setSystemTime(expiresAt * 1000 + 29_000);
+      await expect(get()).resolves.toEqual(['L3', 'L4']);
+
+      vi.setSystemTime(expiresAt * 1000 + 30_000);
+      expect((await failure(get())).status).toBe(401);
+    });
   });
 });

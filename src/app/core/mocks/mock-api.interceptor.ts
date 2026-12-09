@@ -23,8 +23,15 @@ import {
 } from 'rxjs';
 
 import { environment } from '../../../environments/environment';
-import { ApiError, ChatRequest, ReportFilters, ReportStatus, SimilarityQuery } from '../models';
-import { MOCK_API_CONFIG } from './mock-api.config';
+import {
+  ApiError,
+  ChatRequest,
+  ReportFilters,
+  ReportStatus,
+  SimilarityQuery,
+  ValidationProblemDetails,
+} from '../models';
+import { MOCK_API_CONFIG, MockApiConfig } from './mock-api.config';
 import { MockDb } from './mock-db';
 
 interface MockResult {
@@ -42,10 +49,11 @@ export const mockApiInterceptor: HttpInterceptorFn = (req, next) => {
   }
 
   const db = inject(MockDb);
-  const { latencyMs } = inject(MOCK_API_CONFIG);
+  const config = inject(MOCK_API_CONFIG);
+  const { latencyMs } = config;
 
   const response$ = defer(() => {
-    const result = handle(req, db);
+    const result = handle(req, db, config);
     return timer(latencyMs).pipe(
       mergeMap((): Observable<HttpEvent<unknown>> =>
         result.status >= 400
@@ -66,9 +74,27 @@ export const mockApiInterceptor: HttpInterceptorFn = (req, next) => {
   return concat(uploadProgress(req, latencyMs), response$);
 };
 
-function handle(req: HttpRequest<unknown>, db: MockDb): MockResult {
+/** Endpointy z `[AllowAnonymous]` w backendzie (reszta wymaga tokena, gdy `requireAuth`). */
+const ANONYMOUS_ACCOUNTS = ['sign-in', 'register'];
+
+function handle(req: HttpRequest<unknown>, db: MockDb, config: MockApiConfig): MockResult {
   const path = req.url.slice(environment.apiUrl.length).split('?')[0];
   const [resource, id, sub, ...rest] = path.split('/').filter(Boolean).map(decodeURIComponent);
+
+  const anonymous = resource === 'accounts' && ANONYMOUS_ACCOUNTS.includes(id) && !sub;
+  const user = anonymous ? null : db.authenticate(req.headers.get('Authorization'));
+  if (config.requireAuth && !anonymous && !user) {
+    return UNAUTHORIZED;
+  }
+
+  if (resource === 'accounts' && sub === undefined) {
+    if (id === 'sign-in' && req.method === 'POST') return signIn(req.body, db);
+    if (id === 'register' && req.method === 'POST') return register(req.body, db);
+    if (id === 'me' && req.method === 'GET') {
+      if (!user) return UNAUTHORIZED;
+      return ok(db.account(user.id));
+    }
+  }
 
   if (resource === 'reports' && !rest.length) {
     if (id === undefined) {
@@ -99,6 +125,76 @@ function handle(req: HttpRequest<unknown>, db: MockDb): MockResult {
   }
 
   return error(404, 'not_found', `Mock API nie obsługuje ${req.method} ${path}.`);
+}
+
+/** Jak `SignInEndpoint`: walidacja modelu → FluentValidation → `invalid_credentials` (400). */
+function signIn(body: unknown, db: MockDb): MockResult {
+  const fields = credentials(body);
+  if ('status' in fields) return fields;
+  const invalid = validateEmail(fields.email);
+  if (invalid) return invalid;
+  const token = db.signIn(fields.email, fields.password);
+  return token ? ok(token) : error(400, 'invalid_credentials', 'Invalid email or password.');
+}
+
+/**
+ * Jak `RegisterUserEndpoint`: walidacja modelu → FluentValidation (e-mail, hasło min. 6 znaków)
+ * → zajęty e-mail / reguły Identity w `MockDb.register()`. Sukces: `200 { userId }`, bez tokena.
+ */
+function register(body: unknown, db: MockDb): MockResult {
+  const fields = credentials(body);
+  if ('status' in fields) return fields;
+  const errors: ApiError['errors'] = [];
+  if (!isEmailAddress(fields.email)) {
+    errors.push({ code: 'email', message: "'Email' is not a valid email address." });
+  }
+  if (fields.password.length < 6) {
+    errors.push({
+      code: 'password',
+      message: `The length of 'Password' must be at least 6 characters. You entered ${fields.password.length} characters.`,
+    });
+  }
+  if (errors.length) return { status: 400, body: { errors } satisfies ApiError };
+  const result = db.register(fields.email, fields.password);
+  return 'userId' in result ? ok(result) : error(400, result.code, result.message);
+}
+
+/**
+ * Pola `email` i `password` z body. Puste / brakujące (niepuste `string` z `Nullable` w C#)
+ * odrzuca już ASP.NET (`[ApiController]`) – `400` jako `ValidationProblemDetails`, nie `ApiError`.
+ */
+function credentials(body: unknown): { email: string; password: string } | MockResult {
+  const value = (name: string): string | null => {
+    const v = (body as Record<string, unknown> | null)?.[name];
+    return typeof v === 'string' && v.trim().length > 0 ? v : null;
+  };
+  const email = value('email');
+  const password = value('password');
+  if (email !== null && password !== null) {
+    return { email, password };
+  }
+  const errors: Record<string, string[]> = {};
+  if (email === null) errors['Email'] = ['The Email field is required.'];
+  if (password === null) errors['Password'] = ['The Password field is required.'];
+  const problem: ValidationProblemDetails = {
+    type: 'https://tools.ietf.org/html/rfc9110#section-15.5.1',
+    title: 'One or more validation errors occurred.',
+    status: 400,
+    errors,
+  };
+  return { status: 400, body: problem };
+}
+
+function validateEmail(email: string): MockResult | null {
+  return isEmailAddress(email)
+    ? null
+    : error(400, 'email', "'Email' is not a valid email address.");
+}
+
+/** Jak `EmailAddress()` z FluentValidation: jedna `@`, nie na początku i nie na końcu. */
+function isEmailAddress(value: string): boolean {
+  const at = value.indexOf('@');
+  return at > 0 && at !== value.length - 1 && at === value.lastIndexOf('@');
 }
 
 function upload(req: HttpRequest<unknown>, db: MockDb): MockResult {
@@ -151,6 +247,9 @@ function num(value: string | null): number | undefined {
   const n = value === null ? NaN : Number(value);
   return Number.isFinite(n) ? n : undefined;
 }
+
+/** Jak JwtBearer: brak / nieważny token → `401` bez body. */
+const UNAUTHORIZED: MockResult = { status: 401, body: null };
 
 function ok(body: unknown): MockResult {
   return { status: 200, body };

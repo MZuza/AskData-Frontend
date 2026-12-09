@@ -12,25 +12,82 @@ export interface ApiError {
   errors: ApiErrorItem[];
 }
 
-function apiErrors(err: HttpErrorResponse): ApiErrorItem[] {
-  const errors = (err.error as Partial<ApiError> | null)?.errors;
-  return Array.isArray(errors) ? errors : [];
+/**
+ * Odpowiedź `400` z walidacji modelu ASP.NET (`[ApiController]`), zanim żądanie dotrze do
+ * FluentValidation – np. puste / brakujące pole albo niepoprawny JSON. **Inny kształt niż
+ * `ApiError`**: `errors` to obiekt `{ NazwaPola: ["komunikat"] }`.
+ */
+export interface ValidationProblemDetails {
+  type?: string;
+  title?: string;
+  status?: number;
+  errors: Record<string, string[]>;
 }
 
-/** Wyciąga czytelny komunikat z błędu HTTP (z body `ApiError`, jeśli jest). */
+/**
+ * Polskie komunikaty dla znanych kodów (decyzja D7: backend zwraca angielski `message`,
+ * frontend tłumaczy po `code`, a `message` z backendu jest zapasem dla nieznanych kodów).
+ * Kody walidacji (`email`, `password`, `user_name`) to nazwy pól w `snake_case`.
+ */
+export const ERROR_MESSAGES: Readonly<Record<string, string>> = {
+  // Accounts
+  invalid_credentials: 'Nieprawidłowy e-mail lub hasło.',
+  email_already_in_use: 'Konto z tym adresem e-mail już istnieje.',
+  user_creation_failed:
+    'Nie udało się utworzyć konta. Hasło musi zawierać cyfrę i małą literę (a–z), a e-mail może zawierać tylko litery a–z, cyfry i znaki - . _ @ +.',
+  user_not_found: 'Nie znaleziono użytkownika.',
+  password_reset_failed:
+    'Nie udało się ustawić hasła. Hasło musi zawierać cyfrę i małą literę (a–z).',
+  // Walidacja pól (FluentValidation / ASP.NET)
+  email: 'Podaj poprawny adres e-mail.',
+  password: 'Hasło musi mieć co najmniej 6 znaków.',
+  user_name: 'Nazwa użytkownika musi mieć 3–25 liter (a–z, bez polskich znaków).',
+  // Nieobsłużony wyjątek w backendzie (500)
+  error: 'Wystąpił błąd serwera. Spróbuj ponownie później.',
+};
+
+/** Błędy z body – `ApiError` albo `ValidationProblemDetails` sprowadzone do `{ code, message }`. */
+function apiErrors(err: HttpErrorResponse): ApiErrorItem[] {
+  const errors: unknown = (err.error as { errors?: unknown } | null)?.errors;
+  if (Array.isArray(errors)) {
+    return errors as ApiErrorItem[];
+  }
+  if (errors && typeof errors === 'object') {
+    return Object.entries(errors as Record<string, unknown>).map(([field, messages]) => ({
+      code: snakeCase(field),
+      message: Array.isArray(messages) ? messages.join(' ') : '',
+    }));
+  }
+  return [];
+}
+
+/** Jak `ToCode()` w backendzie: `UserName` → `user_name`. */
+function snakeCase(field: string): string {
+  return field.replace(/(?!^)([A-Z])/g, '_$1').toLowerCase();
+}
+
+function translate(e: ApiErrorItem): string {
+  const known = typeof e.code === 'string' ? ERROR_MESSAGES[e.code] : undefined;
+  return known ?? (typeof e.message === 'string' ? e.message : '');
+}
+
+/**
+ * Czytelny komunikat z błędu HTTP: polski tekst dla znanych `code`, w przeciwnym razie `message`
+ * z backendu, a bez body – komunikat zależny od statusu.
+ */
 export function errorMessage(err: unknown): string {
   if (!(err instanceof HttpErrorResponse)) {
     return 'Wystąpił nieoczekiwany błąd.';
   }
-  const messages = apiErrors(err)
-    .map((e) => e.message)
-    .filter((m) => typeof m === 'string' && m.length > 0);
+  const messages = [...new Set(apiErrors(err).map(translate))].filter((m) => m.length > 0);
   if (messages.length) {
     return messages.join(' ');
   }
   switch (err.status) {
     case 0:
       return 'Brak połączenia z serwerem.';
+    case 400:
+      return 'Niepoprawne dane w żądaniu.';
     // Backend (JwtBearer) zwraca 401 bez body.
     case 401:
       return 'Sesja wygasła albo nie jesteś zalogowany. Zaloguj się ponownie.';

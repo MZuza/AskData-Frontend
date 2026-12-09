@@ -1,7 +1,9 @@
 import { Injectable, inject } from '@angular/core';
 
 import {
+  Account,
   ChatRequest,
+  JsonWebToken,
   ChatResponse,
   PagedResult,
   Report,
@@ -11,9 +13,10 @@ import {
   SimilarPair,
   SimilarityQuery,
   Source,
+  USER_ROLES,
 } from '../models';
 import { MOCK_API_CONFIG } from './mock-api.config';
-import { seedReports, seedSimilarPairs } from './mock-data';
+import { MockAccount, seedAccounts, seedReports, seedSimilarPairs } from './mock-data';
 import { mockReportPdf } from './mock-pdf';
 
 interface StoredReport {
@@ -23,7 +26,14 @@ interface StoredReport {
   file: Blob | null;
 }
 
+/** Wynik rejestracji: nowe konto albo błąd biznesowy backendu (`code` + angielski `message`). */
+export type MockRegisterResult = { userId: string } | { code: string; message: string };
+
 const DEFAULT_PAGE_SIZE = 20;
+/** JwtBearer w backendzie akceptuje token jeszcze 30 s po `expiresAt` (`ClockSkew`). */
+const TOKEN_CLOCK_SKEW_S = 30;
+/** Domyślne `AllowedUserNameCharacters` z ASP.NET Identity (backend: `UserName` = e-mail). */
+const IDENTITY_USER_NAME = /^[a-zA-Z0-9\-._@+]+$/;
 const DEFAULT_MIN_SCORE = 0.8;
 
 /** Stan fikcyjnego backendu w pamięci przeglądarki (znika po odświeżeniu strony). */
@@ -36,6 +46,95 @@ export class MockDb {
   private readonly pairs = seedSimilarPairs();
   private nextReportId = 100;
   private nextConversationId = 1;
+  private readonly accounts = new Map<string, MockAccount>(
+    seedAccounts().map((account) => [account.id, account]),
+  );
+  /** Wydane tokeny → właściciel i koniec ważności (sekundy Unix). */
+  private readonly tokens = new Map<string, { userId: string; expiresAt: number }>();
+  private nextUserId = 100;
+  private nextTokenId = 1;
+
+  /** Jak `SignInHandler`: e-mail bez rozróżniania wielkości liter, hasło dokładnie. `null` = złe dane. */
+  signIn(email: string, password: string): JsonWebToken | null {
+    const account = this.findAccount(email);
+    if (!account || account.password !== password) {
+      return null;
+    }
+    const expiresAt = Math.floor(Date.now() / 1000) + this.config.tokenLifetimeMinutes * 60;
+    const accessToken = `mock.${account.id}.${this.nextTokenId++}`;
+    this.tokens.set(accessToken, { userId: account.id, expiresAt });
+    return {
+      accessToken,
+      expiresAt,
+      userId: account.id,
+      email: account.email,
+      roles: [...account.roles],
+    };
+  }
+
+  /**
+   * Jak `RegisterUserHandler` + `UserManager.CreateAsync`: zajęty e-mail → `email_already_in_use`;
+   * potem walidatory hasła Identity (cyfra, mała litera) i – tylko gdy hasło przeszło – nazwy
+   * użytkownika (= e-mail). Błędy Identity trafiają do jednego `user_creation_failed`.
+   */
+  register(email: string, password: string): MockRegisterResult {
+    if (this.findAccount(email)) {
+      return { code: 'email_already_in_use', message: `Email '${email}' is already in use.` };
+    }
+    const passwordErrors = [
+      ...(/[0-9]/.test(password) ? [] : ["Passwords must have at least one digit ('0'-'9')."]),
+      ...(/[a-z]/.test(password) ? [] : ["Passwords must have at least one lowercase ('a'-'z')."]),
+    ];
+    const errors = passwordErrors.length
+      ? passwordErrors
+      : IDENTITY_USER_NAME.test(email)
+        ? []
+        : [`Username '${email}' is invalid, can only contain letters or digits.`];
+    if (errors.length) {
+      return {
+        code: 'user_creation_failed',
+        message: `Could not create the account: ${errors.join('; ')}`,
+      };
+    }
+    const id = `0b9e5a3c-2f1d-4c7e-9a10-${(this.nextUserId++).toString(16).padStart(12, '0')}`;
+    this.accounts.set(id, {
+      id,
+      email,
+      userName: email,
+      roles: [USER_ROLES.user],
+      createdAt: new Date().toISOString(),
+      password,
+    });
+    return { userId: id };
+  }
+
+  /** Właściciel ważnego tokena z nagłówka `Authorization: Bearer <token>` albo `null`. */
+  authenticate(authorization: string | null): Account | null {
+    const [scheme, token, ...rest] = (authorization ?? '').trim().split(/\s+/);
+    if (scheme?.toLowerCase() !== 'bearer' || !token || rest.length) {
+      return null;
+    }
+    const issued = this.tokens.get(token);
+    if (!issued || Date.now() / 1000 >= issued.expiresAt + TOKEN_CLOCK_SKEW_S) {
+      return null;
+    }
+    return this.account(issued.userId);
+  }
+
+  /** `GET /accounts/me` (`AccountDto`) – bez hasła. */
+  account(userId: string): Account | null {
+    const stored = this.accounts.get(userId);
+    if (!stored) {
+      return null;
+    }
+    const { id, email, userName, roles, createdAt } = stored;
+    return { id, email, userName, roles: [...roles], createdAt };
+  }
+
+  private findAccount(email: string): MockAccount | undefined {
+    const normalized = email.toUpperCase();
+    return [...this.accounts.values()].find((a) => a.email.toUpperCase() === normalized);
+  }
 
   list(filters: ReportFilters): PagedResult<Report> {
     this.advance();
