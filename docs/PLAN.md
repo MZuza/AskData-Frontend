@@ -71,6 +71,18 @@ Legenda: `- [ ]` do zrobienia, `- [x]` zrobione.
 - [x] Testy: strona szczegółów, generator PDF, `getFile`
 - [ ] (opcjonalnie) `ngx-extended-pdf-viewer`, jeśli natywny viewer nie wystarczy (np. podświetlanie cytatu)
 
+## Poprawki po przeglądzie (2026-12-09) ✅
+
+- [x] Lista: ładowanie i polling w jednym strumieniu na zestaw filtrów – spóźniona odpowiedź pollingu nie nadpisze nowej listy
+- [x] Strona poza zakresem (`?page=99`, usunięcie ostatniego wiersza) → „Na tej stronie nic nie ma” + przejście do ostatniej strony; po usunięciu lista się dociąga, grupy odświeżają
+- [x] Wyszukiwanie działa ponownie po „Wyczyść filtry” (porównanie z `q` z adresu zamiast `distinctUntilChanged`)
+- [x] Wgrywanie w `ReportsService` (`startUpload`, `uploadState`, `uploadError`) – nie przerywa się po wyjściu ze strony; po zakończeniu lista przeładowuje się z aktualnymi filtrami
+- [x] `ChatService`: `reset()` anuluje trwające żądanie, drugie pytanie w trakcie czekania jest ignorowane, pusta `reportIds` nie jest wysyłana, unikalne id wiadomości
+- [x] Mocki poza buildem produkcyjnym (`mock-interceptors.ts` + `fileReplacements` w dev)
+- [x] Dostępność: fokus przy „Usuń / Tak / Nie”, Escape anuluje; sekcje szczegółów jako przyciski z `aria-expanded` (bez linku w `<summary>`)
+- [x] `errorMessage()`: 401 bez body, 403; `isNotFound()` – 404 albo `400` z kodem `*_not_found` (tak dziś odpowiada backend)
+- [x] API.md uzupełnione o fakty z backendu (enumy, `expiresAt` w sekundach, `register`, kody błędów, Guid)
+
 ## Etap 5 – Czat (`pages/chat`)
 
 - [ ] Lista wiadomości, pole tekstowe (Enter wysyła, Shift+Enter nowa linia), stan „myśli…”
@@ -88,7 +100,7 @@ Legenda: `- [ ]` do zrobienia, `- [x]` zrobione.
 
 ## Etap 7 – Dopracowanie i integracja
 
-- [ ] Przełączenie na prawdziwy backend (`useMocks: false`)
+- [ ] Przełączenie na prawdziwy backend (`useMocks: false` w `environment.development.ts`)
 - [ ] `proxy.conf.json` dla `/api` w dev (bez CORS)
 - [ ] Globalna obsługa błędów HTTP (interceptor + toast)
 - [ ] Responsywność i dostępność (focus, aria, kontrast)

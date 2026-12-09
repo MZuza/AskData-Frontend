@@ -4,9 +4,9 @@
 </header>
 
 <section class="upload" aria-label="Wgrywanie plików">
-  <app-file-dropzone [disabled]="!!upload()" (filesSelected)="onFiles($event)" />
+  <app-file-dropzone [disabled]="!!service.uploadState()" (filesSelected)="onFiles($event)" />
 
-  @if (upload(); as u) {
+  @if (service.uploadState(); as u) {
     <div class="upload-progress" role="status">
       <span>
         Wgrywanie {{ u.count }} {{ plural(u.count, 'pliku', 'plików', 'plików') }}… {{ u.percent }}%
@@ -15,6 +15,9 @@
     </div>
   }
 
+  @if (service.uploadError(); as message) {
+    <app-error-message [message]="'Nie udało się wgrać plików. ' + message" />
+  }
   @if (actionError(); as message) {
     <app-error-message [message]="message" />
   }
@@ -61,7 +64,17 @@
 } @else if (service.loading() && !service.reports().length) {
   <app-spinner label="Wczytywanie sprawozdań…" />
 } @else if (!service.reports().length) {
-  @if (hasFilters()) {
+  @if (service.totalCount() > 0) {
+    <!-- Strona poza zakresem, np. ?page=99 albo po usunięciu ostatniego wiersza na ostatniej stronie. -->
+    <app-empty-state
+      heading="Na tej stronie nic nie ma"
+      [description]="'Lista ma ' + summary() + '.'"
+    >
+      <button type="button" class="btn" (click)="goToPage(totalPages())">
+        Przejdź do strony {{ totalPages() }}
+      </button>
+    </app-empty-state>
+  } @else if (hasFilters()) {
     <app-empty-state heading="Brak wyników" description="Żadne sprawozdanie nie pasuje do filtrów.">
       <button type="button" class="btn" (click)="clearFilters()">Wyczyść filtry</button>
     </app-empty-state>

@@ -43,7 +43,8 @@ src/app/
 - Komponenty standalone, bez NgModule. Nazwy klas bez sufiksu `Component` (np. `Header`, `Home`), pliki `nazwa.ts/.html/.scss/.spec.ts`.
 - Serwisy: `nazwa.service.ts` / `NazwaService`, stan w prywatnych signals wystawianych przez `asReadonly()`, metody zwracają leniwe `Observable` (`defer`).
 - Format błędów i list jak w backendzie: `ApiError` (`{ errors: [{ code, message }] }`, kody `snake_case`) i `PagedResult<T>`.
-- Mocki: nowy endpoint → obsługa w `core/mocks/mock-api.interceptor.ts` + dane w `MockDb`.
+- Mocki: nowy endpoint → obsługa w `core/mocks/mock-api.interceptor.ts` + dane w `MockDb`. Do aplikacji trafiają tylko w dev – przez `mock-interceptors.ts` podmieniany w `angular.json` (`fileReplacements`); build produkcyjny nie zawiera kodu mocków.
+- Błędy HTTP: komunikat przez `errorMessage()`, „nie znaleziono” przez `isNotFound()` (backend zwraca dziś `400` + `*_not_found`, nie `404`).
 - `inject()` zamiast wstrzykiwania przez konstruktor.
 - Stan: signals (`signal`, `computed`, `input()`, `output()`); bez NgRx.
 - Szablony: nowy control flow (`@if`, `@for`, `@switch`).

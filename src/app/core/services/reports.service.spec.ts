@@ -96,8 +96,39 @@ describe('ReportsService', () => {
       { state: 'progress', percent: 50 },
       { state: 'done', reports: [report('new', 'processing')] },
     ]);
-    expect(service.reports().map((r) => r.id)).toEqual(['new', 'old']);
-    expect(service.totalCount()).toBe(2);
+    // Lista nie jest doklejana „na ślepo” – strona przeładuje ją z aktualnymi filtrami.
+    expect(service.reports().map((r) => r.id)).toEqual(['old']);
+    expect(service.completedUploads()).toBe(1);
+  });
+
+  it('startUpload trzyma stan wgrywania w serwisie i blokuje równoległe wgrywanie', () => {
+    const file = new File(['%PDF-1.4'], 'a.pdf', { type: 'application/pdf' });
+
+    service.startUpload([file, file]);
+    service.startUpload([file]); // ignorowane – trwa poprzednie
+
+    const req = http.expectOne(base);
+    expect(service.uploadState()).toEqual({ count: 2, percent: 0 });
+    req.event({ type: HttpEventType.UploadProgress, loaded: 30, total: 100 });
+    expect(service.uploadState()).toEqual({ count: 2, percent: 30 });
+
+    req.flush([report('a', 'processing')]);
+    expect(service.uploadState()).toBeNull();
+    expect(service.uploadError()).toBeNull();
+  });
+
+  it('startUpload zapisuje błąd wgrywania', () => {
+    service.startUpload([new File(['x'], 'a.pdf')]);
+    http
+      .expectOne(base)
+      .flush(
+        { errors: [{ code: 'invalid_pdf', message: 'To nie jest PDF.' }] },
+        { status: 400, statusText: 'Bad Request' },
+      );
+
+    expect(service.uploadError()).toBe('To nie jest PDF.');
+    expect(service.uploadState()).toBeNull();
+    expect(service.completedUploads()).toBe(0);
   });
 
   it('remove usuwa sprawozdanie z listy', () => {

@@ -2,8 +2,7 @@ import { ApplicationConfig, provideBrowserGlobalErrorListeners } from '@angular/
 import { provideHttpClient, withInterceptors } from '@angular/common/http';
 import { provideRouter, withComponentInputBinding } from '@angular/router';
 
-import { environment } from '../environments/environment';
-import { mockApiInterceptor } from './core/mocks/mock-api.interceptor';
+import { mockInterceptors } from './core/mocks/mock-interceptors';
 import { routes } from './app.routes';
 
 export const appConfig: ApplicationConfig = {
@@ -11,6 +10,7 @@ export const appConfig: ApplicationConfig = {
     provideBrowserGlobalErrorListeners(),
     provideRouter(routes, withComponentInputBinding()),
     // Bez withFetch(): tylko backend XHR raportuje postęp wysyłania plików.
-    provideHttpClient(withInterceptors(environment.useMocks ? [mockApiInterceptor] : [])),
+    // Mocki tylko w dev (fileReplacements w angular.json), w produkcji lista jest pusta.
+    provideHttpClient(withInterceptors(mockInterceptors)),
   ],
 };

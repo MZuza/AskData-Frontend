@@ -16,6 +16,11 @@ import { toHttpParams } from './http-params';
 /** Co ile odświeżać sprawozdania, które są jeszcze przetwarzane. */
 export const REPORT_POLL_INTERVAL_MS = 3000;
 
+export interface UploadState {
+  count: number;
+  percent: number;
+}
+
 /** Sprawozdania: lista (stan w signals), szczegóły, upload, usuwanie. */
 @Injectable({ providedIn: 'root' })
 export class ReportsService {
@@ -35,6 +40,15 @@ export class ReportsService {
 
   /** Czy któreś sprawozdanie jest jeszcze przetwarzane (do pollingu statusu). */
   readonly hasProcessing = computed(() => this._reports().some((r) => r.status === 'processing'));
+
+  private readonly _uploadState = signal<UploadState | null>(null);
+  private readonly _uploadError = signal<string | null>(null);
+  private readonly _completedUploads = signal(0);
+  /** Trwające wgrywanie (liczba plików, procent) albo `null`. */
+  readonly uploadState = this._uploadState.asReadonly();
+  readonly uploadError = this._uploadError.asReadonly();
+  /** Licznik zakończonych wgrywań – sygnał do przeładowania listy. */
+  readonly completedUploads = this._completedUploads.asReadonly();
 
   private readonly _groups = signal<string[]>([]);
   /** Wszystkie grupy laboratoryjne (do filtra) – ładowane przez `loadGroups`. */
@@ -82,8 +96,32 @@ export class ReportsService {
   }
 
   /**
-   * Wgrywa pliki PDF. Emituje postęp, a na końcu `done` z utworzonymi sprawozdaniami,
-   * które trafiają też na początek listy `reports`.
+   * Wgrywa pliki „w tle” serwisu: trwa dalej po wyjściu ze strony, a postęp i błąd są
+   * w `uploadState` / `uploadError`. Na raz tylko jedno wgrywanie.
+   */
+  startUpload(files: File[]): void {
+    if (this._uploadState() || !files.length) {
+      return;
+    }
+    const count = files.length;
+    this._uploadError.set(null);
+    this._uploadState.set({ count, percent: 0 });
+
+    this.upload(files)
+      .pipe(finalize(() => this._uploadState.set(null)))
+      .subscribe({
+        next: (progress) => {
+          if (progress.state === 'progress') {
+            this._uploadState.set({ count, percent: progress.percent });
+          }
+        },
+        error: (err: unknown) => this._uploadError.set(errorMessage(err)),
+      });
+  }
+
+  /**
+   * Wgrywa pliki PDF. Emituje postęp, a na końcu `done` z utworzonymi sprawozdaniami.
+   * Po sukcesie zwiększa `completedUploads` – lista przeładowuje się z aktualnymi filtrami.
    */
   upload(files: File[]): Observable<UploadProgress> {
     const body = new FormData();
@@ -106,7 +144,7 @@ export class ReportsService {
         filter((progress): progress is UploadProgress => progress !== null),
         tap((progress) => {
           if (progress.state === 'done') {
-            this.upsert(progress.reports);
+            this._completedUploads.update((n) => n + 1);
           }
         }),
       );
@@ -139,15 +177,5 @@ export class ReportsService {
 
   private reportUrl(id: string): string {
     return `${this.baseUrl}/${encodeURIComponent(id)}`;
-  }
-
-  /** Nowe sprawozdania na górę listy, istniejące (po `id`) podmienia w miejscu. */
-  private upsert(incoming: Report[]): void {
-    const list = this._reports();
-    const byId = new Map(incoming.map((r) => [r.id, r]));
-    const known = new Set(list.map((r) => r.id));
-    const added = incoming.filter((r) => !known.has(r.id));
-    this._reports.set([...added, ...list.map((r) => byId.get(r.id) ?? r)]);
-    this._totalCount.update((n) => n + added.length);
   }
 }

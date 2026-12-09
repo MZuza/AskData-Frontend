@@ -64,6 +64,7 @@ export class ReportDetail {
           this.error.set(null);
           if (this.report()?.id !== id) {
             this.report.set(null);
+            this.openSections.set(new Set([0]));
           }
           return this.reports.get(id).pipe(
             expand((report) =>
@@ -81,6 +82,23 @@ export class ReportDetail {
         takeUntilDestroyed(),
       )
       .subscribe();
+  }
+
+  /** Rozwinięte sekcje (indeksy). Domyślnie pierwsza. */
+  private readonly openSections = signal<ReadonlySet<number>>(new Set([0]));
+
+  protected isOpen(index: number): boolean {
+    return this.openSections().has(index);
+  }
+
+  protected toggleSection(index: number): void {
+    this.openSections.update((open) => {
+      const next = new Set(open);
+      if (!next.delete(index)) {
+        next.add(index);
+      }
+      return next;
+    });
   }
 
   protected reload(): void {

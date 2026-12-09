@@ -137,13 +137,15 @@ describe('Reports', () => {
     expect(el().querySelector('app-status-badge')?.textContent?.trim()).toBe('Gotowe');
   });
 
-  it('usuwa sprawozdanie po potwierdzeniu', async () => {
+  it('usuwa sprawozdanie po potwierdzeniu i dociąga listę oraz grupy', async () => {
     await open();
     expectList().flush(paged([report('r1'), report('r2')]));
     await stable();
 
     el().querySelector<HTMLButtonElement>('[aria-label="Usuń r1.pdf"]')!.click();
     await stable();
+    // Fokus przechodzi na „Nie”, żeby nie spadł na <body>.
+    expect(document.activeElement?.textContent?.trim()).toBe('Nie');
     [...el().querySelectorAll<HTMLButtonElement>('.confirm button')]
       .find((b) => b.textContent?.trim() === 'Tak')!
       .click();
@@ -152,13 +154,33 @@ describe('Reports', () => {
     expect(req.request.method).toBe('DELETE');
     req.flush(null, { status: 204, statusText: 'No Content' });
     await stable();
-
     expect(rows()).toEqual(['r2.pdf']);
+
+    expectList().flush(paged([report('r2'), report('r3')]));
+    http.expectOne(`${base}/groups`).flush(['L1']);
+    await stable();
+    expect(rows()).toEqual(['r2.pdf', 'r3.pdf']);
   });
 
-  it('wgrywa pliki z dropzone i dodaje je na górę listy', async () => {
+  it('Escape anuluje potwierdzenie i oddaje fokus przyciskowi „Usuń”', async () => {
     await open();
     expectList().flush(paged([report('r1')]));
+    await stable();
+
+    el().querySelector<HTMLButtonElement>('[aria-label="Usuń r1.pdf"]')!.click();
+    await stable();
+    el()
+      .querySelector('.confirm')!
+      .dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    await stable();
+
+    expect(el().querySelector('.confirm')).toBeNull();
+    expect(document.activeElement?.getAttribute('aria-label')).toBe('Usuń r1.pdf');
+  });
+
+  it('po wgraniu przeładowuje listę z aktualnymi filtrami', async () => {
+    await open('/reports?status=processing');
+    expectList().flush(paged([report('r1', 'processing')]));
     await stable();
 
     const dropzone = harness.fixture.debugElement.query(By.directive(FileDropzone))
@@ -172,7 +194,84 @@ describe('Reports', () => {
       .flush([report('new', 'processing')]);
     await stable();
 
+    const reload = expectList();
+    expect(reload.request.params.get('status')).toBe('processing');
+    reload.flush(paged([report('new', 'processing'), report('r1', 'processing')]));
+    await stable();
+
     expect(rows()).toEqual(['new.pdf', 'r1.pdf']);
     expect(el().querySelector('.upload-progress')).toBeNull();
+  });
+
+  it('zmiana filtrów anuluje trwające odświeżanie w tle', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    await open();
+    expectList().flush(paged([report('r1', 'processing')]));
+    await stable();
+
+    vi.advanceTimersByTime(REPORT_POLL_INTERVAL_MS);
+    const stalePoll = expectList();
+
+    await harness.navigateByUrl('/reports?group=L4');
+    const fresh = expectList();
+    expect(stalePoll.cancelled).toBe(true);
+
+    fresh.flush(paged([report('r9', 'ready', 'L4')]));
+    await stable();
+    expect(rows()).toEqual(['r9.pdf']);
+    // Przetwarzanie się skończyło → odświeżenie grup.
+    http.expectOne(`${base}/groups`).flush(['L4']);
+  });
+
+  it('wyszukiwanie działa ponownie po „Wyczyść filtry”', async () => {
+    // debounceTime w RxJS planuje przez setInterval i sprawdza czas przez Date.now().
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'] });
+    await open();
+    expectList().flush(paged([report('r1')]));
+    await stable();
+
+    const search = () => el().querySelector<HTMLInputElement>('input[type="search"]')!;
+    const type = (value: string) => {
+      search().value = value;
+      search().dispatchEvent(new Event('input'));
+      vi.advanceTimersByTime(300);
+    };
+
+    type('abc');
+    await stable();
+    expect(TestBed.inject(Router).url).toBe('/reports?q=abc');
+    expectList().flush(paged([]));
+    await stable();
+
+    el().querySelector<HTMLButtonElement>('button.clear')!.click();
+    await stable();
+    expectList().flush(paged([report('r1')]));
+    await stable();
+
+    type('abc');
+    await stable();
+    expect(TestBed.inject(Router).url).toBe('/reports?q=abc');
+    expectList().flush(paged([]));
+  });
+
+  it('strona poza zakresem pokazuje przejście do ostatniej strony', async () => {
+    await open('/reports?page=9');
+    expectList().flush({ items: [], page: 9, pageSize: 20, totalCount: 25, totalPages: 2 });
+    await stable();
+
+    expect(el().textContent).toContain('Na tej stronie nic nie ma');
+    [...el().querySelectorAll<HTMLButtonElement>('app-empty-state button')]
+      .find((b) => b.textContent?.includes('Przejdź do strony 2'))!
+      .click();
+    await stable();
+
+    expect(TestBed.inject(Router).url).toBe('/reports?page=2');
+    expectList().flush({
+      items: [report('r21')],
+      page: 2,
+      pageSize: 20,
+      totalCount: 25,
+      totalPages: 2,
+    });
   });
 });

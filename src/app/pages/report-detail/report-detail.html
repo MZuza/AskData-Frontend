@@ -61,10 +61,18 @@
 
           <section>
             <h2>Sekcje</h2>
-            @for (section of r.sections; track $index) {
-              <details [open]="$first">
-                <summary>
-                  <span>{{ section.title }}</span>
+            @for (section of r.sections; track $index; let i = $index) {
+              <div class="section">
+                <div class="section-head">
+                  <button
+                    type="button"
+                    class="section-toggle"
+                    [attr.aria-expanded]="isOpen(i)"
+                    [attr.aria-controls]="'section-' + i"
+                    (click)="toggleSection(i)"
+                  >
+                    {{ section.title }}
+                  </button>
                   <a
                     class="page-link"
                     [routerLink]="[]"
@@ -72,11 +80,19 @@
                     queryParamsHandling="merge"
                     [replaceUrl]="true"
                     [class.active]="currentPage() === section.pageStart"
+                    [attr.aria-label]="
+                      'Pokaż w PDF: ' +
+                      section.title +
+                      ', ' +
+                      pageRange(section.pageStart, section.pageEnd)
+                    "
                     >{{ pageRange(section.pageStart, section.pageEnd) }}</a
                   >
-                </summary>
-                <p>{{ section.content }}</p>
-              </details>
+                </div>
+                <p class="section-body" [id]="'section-' + i" [hidden]="!isOpen(i)">
+                  {{ section.content }}
+                </p>
+              </div>
             } @empty {
               <p class="muted">Nie odczytano żadnych sekcji.</p>
             }

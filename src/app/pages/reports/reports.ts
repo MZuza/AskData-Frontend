@@ -13,13 +13,15 @@ import {
   EMPTY,
   Subject,
   catchError,
+  concat,
   debounceTime,
-  distinctUntilChanged,
   exhaustMap,
+  filter,
   finalize,
   interval,
   map,
   merge,
+  skip,
   switchMap,
 } from 'rxjs';
 
@@ -63,7 +65,11 @@ export class Reports {
   readonly page = input<string>();
 
   protected readonly statuses = STATUSES;
+  protected readonly plural = plural;
 
+  protected readonly currentPage = computed(() =>
+    Math.max(1, Math.floor(Number(this.page())) || 1),
+  );
   protected readonly filters = computed<ReportFilters>(() => ({
     q: this.q() || undefined,
     group: this.group() || undefined,
@@ -72,9 +78,6 @@ export class Reports {
     pageSize: PAGE_SIZE,
   }));
   protected readonly hasFilters = computed(() => !!(this.q() || this.group() || this.status()));
-  protected readonly currentPage = computed(() =>
-    Math.max(1, Math.floor(Number(this.page())) || 1),
-  );
   protected readonly totalPages = computed(() =>
     Math.max(1, Math.ceil(this.service.totalCount() / PAGE_SIZE)),
   );
@@ -83,8 +86,6 @@ export class Reports {
     return `${n} ${plural(n, 'sprawozdanie', 'sprawozdania', 'sprawozdań')}`;
   });
 
-  /** Trwające wgrywanie: liczba plików i procent. */
-  protected readonly upload = signal<{ count: number; percent: number } | null>(null);
   protected readonly actionError = signal<string | null>(null);
   protected readonly deletingId = signal<string | null>(null);
 
@@ -92,43 +93,60 @@ export class Reports {
   private readonly search$ = new Subject<string>();
 
   constructor() {
-    // Lista: przy zmianie filtrów w adresie i po „Spróbuj ponownie”.
-    merge(toObservable(this.filters), this.reload$.pipe(map(() => this.filters())))
-      .pipe(
-        switchMap((filters) => this.service.load(filters).pipe(catchError(() => EMPTY))),
-        takeUntilDestroyed(),
-      )
-      .subscribe();
+    const processing$ = toObservable(this.service.hasProcessing);
+    const reload$ = merge(
+      this.reload$,
+      // Po zakończonym wgrywaniu – przeładuj z aktualnymi filtrami (pomijamy wartość początkową).
+      toObservable(this.service.completedUploads).pipe(skip(1)),
+    );
 
-    // Dopóki coś się przetwarza – odświeżaj listę w tle. Potem odśwież grupy do filtra.
-    toObservable(this.service.hasProcessing)
+    // Jeden strumień na zestaw filtrów: załaduj listę, potem – dopóki coś się przetwarza –
+    // odświeżaj ją w tle z TYMI SAMYMI filtrami. Zmiana filtrów anuluje wszystko (switchMap),
+    // więc spóźniona odpowiedź pollingu nie nadpisze nowej listy.
+    merge(toObservable(this.filters), reload$.pipe(map(() => this.filters())))
       .pipe(
-        switchMap((processing) =>
-          processing
-            ? interval(REPORT_POLL_INTERVAL_MS).pipe(
-                exhaustMap(() =>
-                  this.service
-                    .load(this.filters(), { background: true })
-                    .pipe(catchError(() => EMPTY)),
-                ),
-              )
-            : this.service.loadGroups().pipe(catchError(() => EMPTY)),
+        switchMap((filters) =>
+          concat(
+            this.service.load(filters).pipe(catchError(() => EMPTY)),
+            processing$.pipe(
+              switchMap((processing) =>
+                processing
+                  ? interval(REPORT_POLL_INTERVAL_MS).pipe(
+                      exhaustMap(() =>
+                        this.service
+                          .load(filters, { background: true })
+                          .pipe(catchError(() => EMPTY)),
+                      ),
+                    )
+                  : EMPTY,
+              ),
+            ),
+          ),
         ),
         takeUntilDestroyed(),
       )
       .subscribe();
 
+    // Grupy do filtra: na starcie i za każdym razem, gdy skończy się przetwarzanie.
+    processing$
+      .pipe(
+        filter((processing) => !processing),
+        switchMap(() => this.service.loadGroups().pipe(catchError(() => EMPTY))),
+        takeUntilDestroyed(),
+      )
+      .subscribe();
+
+    // Porównujemy z aktualnym `q` z adresu (a nie z poprzednio wpisaną wartością),
+    // więc wyszukiwanie działa też po „Wyczyść filtry” i nawigacji wstecz.
     this.search$
       .pipe(
         debounceTime(300),
         map((value) => value.trim()),
-        distinctUntilChanged(),
+        filter((q) => q !== (this.q() ?? '')),
         takeUntilDestroyed(),
       )
       .subscribe((q) => this.setQuery({ q }));
   }
-
-  protected plural = plural;
 
   protected onSearch(event: Event): void {
     this.search$.next((event.target as HTMLInputElement).value);
@@ -151,24 +169,8 @@ export class Reports {
   }
 
   protected onFiles(files: File[]): void {
-    const count = files.length;
     this.actionError.set(null);
-    this.upload.set({ count, percent: 0 });
-
-    this.service
-      .upload(files)
-      .pipe(
-        finalize(() => this.upload.set(null)),
-        takeUntilDestroyed(this.destroyRef),
-      )
-      .subscribe({
-        next: (progress) => {
-          if (progress.state === 'progress') {
-            this.upload.set({ count, percent: progress.percent });
-          }
-        },
-        error: (err: unknown) => this.actionError.set(errorMessage(err)),
-      });
+    this.service.startUpload(files);
   }
 
   protected onRemove(id: string): void {
@@ -182,6 +184,11 @@ export class Reports {
         takeUntilDestroyed(this.destroyRef),
       )
       .subscribe({
+        // Dociągnij stronę (uzupełni się kolejnym sprawozdaniem) i odśwież grupy.
+        next: () => {
+          this.reload();
+          this.service.loadGroups().subscribe({ error: () => undefined });
+        },
         error: (err: unknown) =>
           this.actionError.set(`Nie udało się usunąć sprawozdania. ${errorMessage(err)}`),
       });

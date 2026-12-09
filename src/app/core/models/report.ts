@@ -57,7 +57,7 @@ export interface ReportDetails extends Report {
 export interface ReportFilters extends PageQuery {
   group?: string;
   status?: ReportStatus;
-  /** Wyszukiwanie po autorze / temacie. */
+  /** Wyszukiwanie po autorze, temacie i nazwie pliku. */
   q?: string;
 }
 

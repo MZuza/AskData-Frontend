@@ -88,4 +88,41 @@ describe('ChatService', () => {
     service.send('Nowe').subscribe();
     expect(http.expectOne(url).request.body.conversationId).toBeNull();
   });
+
+  it('reset w trakcie pytania anuluje żądanie i nie dopisuje spóźnionej odpowiedzi', () => {
+    service.send('Pytanie').subscribe();
+    const req = http.expectOne(url);
+
+    service.reset();
+
+    expect(req.cancelled).toBe(true);
+    expect(service.messages()).toEqual([]);
+    expect(service.pending()).toBe(false);
+
+    service.send('Nowe').subscribe();
+    expect(http.expectOne(url).request.body.conversationId).toBeNull();
+  });
+
+  it('ignoruje kolejne pytanie, dopóki poprzednie czeka na odpowiedź', () => {
+    service.send('Pierwsze').subscribe();
+    service.send('Drugie').subscribe();
+
+    http.expectOne(url).flush(answer());
+    expect(service.messages().map((m) => m.content)).toEqual(['Pierwsze', 'Odpowiedź']);
+  });
+
+  it('nie wysyła pustej listy reportIds ani pustej grupy', () => {
+    service.send('Pytanie', { reportIds: [], group: null }).subscribe();
+    expect(http.expectOne(url).request.body).toEqual({
+      question: 'Pytanie',
+      conversationId: null,
+    });
+  });
+
+  it('nadaje wiadomościom unikalne id', () => {
+    service.send('A').subscribe();
+    http.expectOne(url).flush(answer());
+    const ids = service.messages().map((m) => m.id);
+    expect(new Set(ids).size).toBe(ids.length);
+  });
 });

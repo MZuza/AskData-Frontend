@@ -55,6 +55,10 @@
                 {
                   "replace": "src/environments/environment.ts",
                   "with": "src/environments/environment.development.ts"
+                },
+                {
+                  "replace": "src/app/core/mocks/mock-interceptors.ts",
+                  "with": "src/app/core/mocks/mock-interceptors.development.ts"
                 }
               ]
             }

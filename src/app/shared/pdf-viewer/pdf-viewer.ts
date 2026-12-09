@@ -1,4 +1,3 @@
-import { HttpErrorResponse } from '@angular/common/http';
 import {
   ChangeDetectionStrategy,
   Component,
@@ -12,7 +11,7 @@ import { takeUntilDestroyed, toObservable } from '@angular/core/rxjs-interop';
 import { DomSanitizer, SafeResourceUrl } from '@angular/platform-browser';
 import { Subject, catchError, map, merge, of, switchMap } from 'rxjs';
 
-import { errorMessage } from '../../core/models';
+import { errorMessage, isNotFound } from '../../core/models';
 import { ReportsService } from '../../core/services/reports.service';
 import { EmptyState } from '../empty-state/empty-state';
 import { ErrorMessage } from '../error-message/error-message';
@@ -85,7 +84,7 @@ export class PdfViewer {
             map((blob): ViewerState => ({ kind: 'ready', url: URL.createObjectURL(blob) })),
             catchError((err: unknown) =>
               of<ViewerState>(
-                err instanceof HttpErrorResponse && err.status === 404
+                isNotFound(err)
                   ? { kind: 'missing' }
                   : { kind: 'error', message: errorMessage(err) },
               ),

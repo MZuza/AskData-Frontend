@@ -70,7 +70,7 @@ describe('ReportDetail', () => {
     expect(text).toContain('(100001)');
     expect(text).toContain('Tabela 1');
     expect(text).toContain('Wynik zgodny z teorią.');
-    expect(el().querySelectorAll('details')).toHaveLength(2);
+    expect(el().querySelectorAll('.section')).toHaveLength(2);
     expect(el().querySelector('.warnings')).toBeNull();
     expect(iframeSrc()).toBe('blob:mock-pdf#page=1');
   });
@@ -91,6 +91,25 @@ describe('ReportDetail', () => {
     expect(TestBed.inject(Router).url).toBe('/reports/r1?page=5');
     expect(iframeSrc()).toBe('blob:mock-pdf#page=5');
     expect(link.classList).toContain('active');
+  });
+
+  it('sekcje rozwijają się przyciskiem z aria-expanded (pierwsza domyślnie otwarta)', async () => {
+    await open('/reports/r1');
+    http.expectOne(`${base}/r1`).flush(details('r1'));
+    await stable();
+    flushFile('r1');
+    await stable();
+
+    const toggles = [...el().querySelectorAll<HTMLButtonElement>('.section-toggle')];
+    const bodies = [...el().querySelectorAll<HTMLElement>('.section-body')];
+    expect(toggles.map((t) => t.getAttribute('aria-expanded'))).toEqual(['true', 'false']);
+    expect(bodies.map((b) => b.hidden)).toEqual([false, true]);
+    expect(toggles[1].getAttribute('aria-controls')).toBe(bodies[1].id);
+
+    toggles[1].click();
+    await stable();
+    expect(toggles[1].getAttribute('aria-expanded')).toBe('true');
+    expect(bodies[1].hidden).toBe(false);
   });
 
   it('ogranicza ?page do liczby stron', async () => {

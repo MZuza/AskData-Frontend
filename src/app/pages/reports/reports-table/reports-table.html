@@ -34,7 +34,12 @@
           </td>
           <td class="actions">
             @if (confirmingId() === report.id) {
-              <span class="confirm">
+              <span
+                class="confirm"
+                role="group"
+                [attr.aria-label]="'Potwierdź usunięcie ' + report.filename"
+                (keydown.escape)="cancelRemove(report.id)"
+              >
                 Usunąć?
                 <button
                   type="button"
@@ -43,7 +48,12 @@
                 >
                   Tak
                 </button>
-                <button type="button" class="btn btn--sm" (click)="confirmingId.set(null)">
+                <button
+                  type="button"
+                  class="btn btn--sm"
+                  [attr.data-cancel]="report.id"
+                  (click)="cancelRemove(report.id)"
+                >
                   Nie
                 </button>
               </span>
@@ -51,9 +61,10 @@
               <button
                 type="button"
                 class="btn btn--sm"
+                [attr.data-delete]="report.id"
                 [disabled]="deletingId() === report.id"
                 [attr.aria-label]="'Usuń ' + report.filename"
-                (click)="confirmingId.set(report.id)"
+                (click)="askRemove(report.id)"
               >
                 {{ deletingId() === report.id ? 'Usuwanie…' : 'Usuń' }}
               </button>
