@@ -20,7 +20,9 @@
       <iframe [src]="frame.src" [title]="label()"></iframe>
     }
     @if (fileHref(); as href) {
-      <a class="open" [href]="href" target="_blank" rel="noopener">Otwórz PDF w nowej karcie ↗</a>
+      <a class="open" [href]="href" target="_blank" rel="noopener"
+        >Otwórz PDF w nowej karcie <span aria-hidden="true">↗</span></a
+      >
     }
   }
 }

@@ -52,7 +52,9 @@ export class FileDropzone {
 
   protected onPick(event: Event): void {
     const fileInput = event.target as HTMLInputElement;
-    this.accept(Array.from(fileInput.files ?? []));
+    if (!this.disabled()) {
+      this.accept(Array.from(fileInput.files ?? []));
+    }
     // Pozwala wybrać ten sam plik ponownie.
     fileInput.value = '';
   }

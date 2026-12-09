@@ -70,6 +70,28 @@ describe('FileDropzone', () => {
 
     drop(zone, [pdf('a.pdf')]);
     expect(host.selected).toEqual([]);
-    expect(zone.querySelector('input')?.disabled).toBe(true);
+  });
+
+  it('wyłączone pole zostaje fokusowalne (aria-disabled) i nie otwiera wyboru plików', async () => {
+    const { fixture, host, zone } = await render();
+    document.body.appendChild(fixture.nativeElement);
+    const input = zone.querySelector('input')!;
+    input.focus();
+
+    host.disabled.set(true);
+    await fixture.whenStable();
+
+    expect(input.disabled).toBe(false);
+    expect(input.getAttribute('aria-disabled')).toBe('true');
+    expect(document.activeElement).toBe(input);
+
+    const click = new MouseEvent('click', { bubbles: true, cancelable: true });
+    input.dispatchEvent(click);
+    expect(click.defaultPrevented).toBe(true);
+
+    Object.defineProperty(input, 'files', { value: [pdf('a.pdf')], configurable: true });
+    input.dispatchEvent(new Event('change'));
+    expect(host.selected).toEqual([]);
+    fixture.nativeElement.remove();
   });
 });

@@ -51,9 +51,22 @@ describe('shared', () => {
   it('EmptyState pokazuje nagłówek, opis i akcje', async () => {
     const { el } = await render();
     const empty = el.querySelector('app-empty-state')!;
-    expect(empty.querySelector('.heading')?.textContent).toBe('Pusto');
+    expect(empty.querySelector('.heading')?.textContent?.trim()).toBe('Pusto');
     expect(empty.querySelector('.description')?.textContent).toBe('Nic tu nie ma');
     expect(empty.querySelector('.actions .action')).toBeTruthy();
+    // Domyślnie zwykły akapit – nie zaburza hierarchii nagłówków strony.
+    expect(empty.querySelector('.heading')?.getAttribute('role')).toBeNull();
+  });
+
+  it('EmptyState z headingLevel jest nagłówkiem dla czytników ekranu', async () => {
+    const fixture = TestBed.createComponent(EmptyState);
+    fixture.componentRef.setInput('heading', 'Nie ma takiej strony');
+    fixture.componentRef.setInput('headingLevel', 1);
+    await fixture.whenStable();
+
+    const heading = (fixture.nativeElement as HTMLElement).querySelector('.heading')!;
+    expect(heading.getAttribute('role')).toBe('heading');
+    expect(heading.getAttribute('aria-level')).toBe('1');
   });
 
   it('ErrorMessage pokazuje komunikat i emituje retry', async () => {

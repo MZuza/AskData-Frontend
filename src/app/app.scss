@@ -11,3 +11,9 @@
   margin: 0 auto;
   padding: 2rem 1rem;
 }
+
+// Fokus ustawiany skip linkiem – bez ramki wokół całej treści.
+.content:focus {
+  outline: none;
+  box-shadow: none;
+}

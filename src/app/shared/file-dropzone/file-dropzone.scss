@@ -37,6 +37,10 @@
   }
 }
 
+:host(.dragging) .hint {
+  color: var(--color-text);
+}
+
 :host(.disabled) .zone {
   opacity: 0.6;
   cursor: not-allowed;

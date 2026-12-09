@@ -1,4 +1,10 @@
-<p class="heading">{{ heading() }}</p>
+<p
+  class="heading"
+  [attr.role]="headingLevel() ? 'heading' : null"
+  [attr.aria-level]="headingLevel()"
+>
+  {{ heading() }}
+</p>
 @if (description()) {
   <p class="description">{{ description() }}</p>
 }

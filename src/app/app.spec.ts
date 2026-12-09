@@ -22,4 +22,20 @@ describe('App', () => {
     const compiled = fixture.nativeElement as HTMLElement;
     expect(compiled.querySelector('app-header')).toBeTruthy();
   });
+
+  it('skip link przenosi fokus na treść bez zmiany adresu', async () => {
+    const fixture = TestBed.createComponent(App);
+    await fixture.whenStable();
+    const compiled = fixture.nativeElement as HTMLElement;
+    document.body.appendChild(compiled);
+
+    const skip = compiled.querySelector<HTMLAnchorElement>('.skip-link')!;
+    expect(compiled.firstElementChild).toBe(skip);
+    const click = new MouseEvent('click', { bubbles: true, cancelable: true });
+    skip.dispatchEvent(click);
+
+    expect(click.defaultPrevented).toBe(true);
+    expect(document.activeElement).toBe(compiled.querySelector('main'));
+    compiled.remove();
+  });
 });

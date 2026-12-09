@@ -7,11 +7,15 @@
   <app-file-dropzone [disabled]="!!service.uploadState()" (filesSelected)="onFiles($event)" />
 
   @if (service.uploadState(); as u) {
-    <div class="upload-progress" role="status">
+    <div class="upload-progress">
+      <!-- Procent poza regionem live – inaczej czytnik ogłaszałby każdą jego zmianę. -->
       <span>
-        Wgrywanie {{ u.count }} {{ plural(u.count, 'pliku', 'plików', 'plików') }}… {{ u.percent }}%
+        <span role="status">
+          Wgrywanie {{ u.count }} {{ plural(u.count, 'pliku', 'plików', 'plików') }}…
+        </span>
+        {{ u.percent }}%
       </span>
-      <progress max="100" [value]="u.percent"></progress>
+      <progress max="100" [value]="u.percent" aria-label="Postęp wgrywania"></progress>
     </div>
   }
 
@@ -59,6 +63,9 @@
   }
 </section>
 
+<!-- Stały region live: ogłasza wynik po zmianie filtrów i stron (także „Brak wyników”). -->
+<p class="visually-hidden results-status" role="status">{{ resultsStatus() }}</p>
+
 @if (service.error(); as message) {
   <app-error-message [message]="message" [showRetry]="true" (retry)="reload()" />
 } @else if (service.loading() && !service.reports().length) {
@@ -85,10 +92,11 @@
     />
   }
 } @else {
-  <p class="summary" aria-live="polite">{{ summary() }}</p>
+  <p class="summary">{{ summary() }}</p>
 
   <app-reports-table
     [class.stale]="service.loading()"
+    [attr.aria-busy]="service.loading()"
     [reports]="service.reports()"
     [deletingId]="deletingId()"
     (remove)="onRemove($event)"
@@ -96,22 +104,23 @@
 
   @if (totalPages() > 1) {
     <nav class="pagination" aria-label="Strony listy">
+      <!-- aria-disabled zamiast disabled: wyłączony przycisk gubi fokus (spada na <body>). -->
       <button
         type="button"
         class="btn btn--sm"
-        [disabled]="currentPage() <= 1"
-        (click)="goToPage(currentPage() - 1)"
+        [attr.aria-disabled]="currentPage() <= 1"
+        (click)="currentPage() > 1 && goToPage(currentPage() - 1)"
       >
-        ← Poprzednia
+        <span aria-hidden="true">←</span> Poprzednia
       </button>
       <span>Strona {{ currentPage() }} z {{ totalPages() }}</span>
       <button
         type="button"
         class="btn btn--sm"
-        [disabled]="currentPage() >= totalPages()"
-        (click)="goToPage(currentPage() + 1)"
+        [attr.aria-disabled]="currentPage() >= totalPages()"
+        (click)="currentPage() < totalPages() && goToPage(currentPage() + 1)"
       >
-        Następna →
+        Następna <span aria-hidden="true">→</span>
       </button>
     </nav>
   }

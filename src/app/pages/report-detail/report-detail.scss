@@ -88,8 +88,14 @@ figcaption {
   font-weight: 500;
 }
 
-.section-toggle {
+.section-head h3 {
   flex: 1;
+  margin: 0;
+  font-size: inherit;
+}
+
+.section-toggle {
+  width: 100%;
   padding: var(--space-2) 0;
   border: none;
   font: inherit;
@@ -109,6 +115,18 @@ figcaption {
   &[aria-expanded='true']::before {
     transform: rotate(90deg);
   }
+
+  @media (prefers-reduced-motion: reduce) {
+    &::before {
+      transition: none;
+    }
+  }
+}
+
+// Zachowuje akapity z odczytanego tekstu.
+.section-body,
+.conclusions {
+  white-space: pre-line;
 }
 
 .section-body {
@@ -117,7 +135,8 @@ figcaption {
 
 .page-link {
   flex-shrink: 0;
-  padding: 0 var(--space-2);
+  // Min. 24 px wysokości celu (WCAG 2.5.8).
+  padding: var(--space-1) var(--space-2);
   border-radius: var(--radius-full);
   font-size: 0.8125rem;
   text-decoration: none;

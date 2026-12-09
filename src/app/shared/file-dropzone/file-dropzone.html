@@ -1,11 +1,13 @@
 <label class="zone" [attr.for]="inputId">
+  <!-- aria-disabled zamiast disabled: wyłączone pole gubi fokus (spada na <body>) w trakcie wgrywania. -->
   <input
     [id]="inputId"
     class="visually-hidden"
     type="file"
     accept=".pdf,application/pdf"
     multiple
-    [disabled]="disabled()"
+    [attr.aria-disabled]="disabled()"
+    (click)="disabled() && $event.preventDefault()"
     (change)="onPick($event)"
   />
   <span class="title">Przeciągnij tutaj pliki PDF</span>

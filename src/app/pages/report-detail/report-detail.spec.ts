@@ -91,6 +91,27 @@ describe('ReportDetail', () => {
     expect(TestBed.inject(Router).url).toBe('/reports/r1?page=5');
     expect(iframeSrc()).toBe('blob:mock-pdf#page=5');
     expect(link.classList).toContain('active');
+    expect(link.getAttribute('aria-current')).toBe('true');
+    expect(el().querySelectorAll('.page-link[aria-current]')).toHaveLength(1);
+  });
+
+  it('sekcje są nagłówkami h3, a tabela wyników da się przewinąć z klawiatury', async () => {
+    await open('/reports/r1');
+    http.expectOne(`${base}/r1`).flush(details('r1'));
+    await stable();
+    flushFile('r1');
+    await stable();
+
+    const headings = [...el().querySelectorAll('h3 > .section-toggle')];
+    expect(headings.map((b) => b.textContent?.trim())).toEqual(['Wstęp', 'Wnioski']);
+
+    const scroll = el().querySelector<HTMLElement>('.table-scroll')!;
+    expect(scroll.tabIndex).toBe(0);
+    expect(scroll.getAttribute('role')).toBe('region');
+    expect(scroll.getAttribute('aria-label')).toBe('Tabela 1');
+    expect(el().querySelector('figcaption .page-link')?.getAttribute('aria-label')).toBe(
+      'Pokaż w PDF: Tabela 1, s. 3',
+    );
   });
 
   it('sekcje rozwijają się przyciskiem z aria-expanded (pierwsza domyślnie otwarta)', async () => {

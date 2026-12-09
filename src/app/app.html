@@ -1,4 +1,8 @@
+<!-- href="#main" z <base href="/"> prowadziłby do "/#main", więc fokus przenosimy ręcznie. -->
+<a class="skip-link" href="#main" (click)="$event.preventDefault(); main.focus()">
+  Przejdź do treści
+</a>
 <app-header />
-<main class="content">
+<main #main id="main" class="content" tabindex="-1">
   <router-outlet />
 </main>

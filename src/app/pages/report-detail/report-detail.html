@@ -1,4 +1,6 @@
-<a routerLink="/reports" class="back-link">← Wszystkie sprawozdania</a>
+<a routerLink="/reports" class="back-link"
+  ><span aria-hidden="true">←</span> Wszystkie sprawozdania</a
+>
 
 @if (error(); as message) {
   <app-error-message [message]="message" [showRetry]="true" (retry)="reload()" />
@@ -64,15 +66,18 @@
             @for (section of r.sections; track $index; let i = $index) {
               <div class="section">
                 <div class="section-head">
-                  <button
-                    type="button"
-                    class="section-toggle"
-                    [attr.aria-expanded]="isOpen(i)"
-                    [attr.aria-controls]="'section-' + i"
-                    (click)="toggleSection(i)"
-                  >
-                    {{ section.title }}
-                  </button>
+                  <!-- Przycisk w nagłówku: sekcje widać na liście nagłówków czytnika ekranu. -->
+                  <h3>
+                    <button
+                      type="button"
+                      class="section-toggle"
+                      [attr.aria-expanded]="isOpen(i)"
+                      [attr.aria-controls]="'section-' + i"
+                      (click)="toggleSection(i)"
+                    >
+                      {{ section.title }}
+                    </button>
+                  </h3>
                   <a
                     class="page-link"
                     [routerLink]="[]"
@@ -80,6 +85,7 @@
                     queryParamsHandling="merge"
                     [replaceUrl]="true"
                     [class.active]="currentPage() === section.pageStart"
+                    [attr.aria-current]="currentPage() === section.pageStart ? 'true' : null"
                     [attr.aria-label]="
                       'Pokaż w PDF: ' +
                       section.title +
@@ -112,10 +118,20 @@
                       queryParamsHandling="merge"
                       [replaceUrl]="true"
                       [class.active]="currentPage() === table.page"
+                      [attr.aria-current]="currentPage() === table.page ? 'true' : null"
+                      [attr.aria-label]="
+                        'Pokaż w PDF: ' + (table.caption ?? 'tabela') + ', s. ' + table.page
+                      "
                       >s. {{ table.page }}</a
                     >
                   </figcaption>
-                  <div class="table-scroll">
+                  <!-- Fokusowalny, żeby szeroką tabelę dało się przewinąć klawiaturą. -->
+                  <div
+                    class="table-scroll"
+                    tabindex="0"
+                    role="region"
+                    [attr.aria-label]="table.caption ?? 'Tabela bez podpisu'"
+                  >
                     <table>
                       <thead>
                         <tr>

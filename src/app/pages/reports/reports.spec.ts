@@ -254,6 +254,55 @@ describe('Reports', () => {
     expectList().flush(paged([]));
   });
 
+  it('ogłasza czytnikom ekranu wynik wczytania listy i „Brak wyników”', async () => {
+    const status = () => el().querySelector('.results-status');
+    await open();
+    expectList().flush(paged([report('r1'), report('r2')]));
+    await stable();
+    expect(status()?.getAttribute('role')).toBe('status');
+    expect(status()?.textContent?.trim()).toBe('Znaleziono 2 sprawozdania.');
+
+    await harness.navigateByUrl('/reports?q=xyz');
+    expect(status()?.textContent?.trim()).toBe('');
+    expectList().flush(paged([]));
+    await stable();
+    expect(status()?.textContent?.trim()).toBe('Brak wyników.');
+  });
+
+  it('„Następna” na ostatniej stronie zostaje z fokusem i jest aria-disabled', async () => {
+    const page = (n: number) => ({
+      items: [report(`r${n}`)],
+      page: n,
+      pageSize: 20,
+      totalCount: 25,
+      totalPages: 2,
+    });
+    await open();
+    expectList().flush(page(1));
+    await stable();
+
+    const next = () =>
+      [...el().querySelectorAll<HTMLButtonElement>('.pagination button')].find((b) =>
+        b.textContent?.includes('Następna'),
+      )!;
+    next().focus();
+    next().click();
+    await stable();
+    expect(TestBed.inject(Router).url).toBe('/reports?page=2');
+    expectList().flush(page(2));
+    await stable();
+
+    expect(next().getAttribute('aria-disabled')).toBe('true');
+    expect(next().disabled).toBe(false);
+    expect(document.activeElement).toBe(next());
+    expect(el().querySelector('.results-status')?.textContent).toContain('strona 2 z 2');
+
+    // Kliknięcie wyłączonego przycisku nic nie robi.
+    next().click();
+    await stable();
+    expect(TestBed.inject(Router).url).toBe('/reports?page=2');
+  });
+
   it('strona poza zakresem pokazuje przejście do ostatniej strony', async () => {
     await open('/reports?page=9');
     expectList().flush({ items: [], page: 9, pageSize: 20, totalCount: 25, totalPages: 2 });

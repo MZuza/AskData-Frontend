@@ -38,8 +38,9 @@ export const PAGE_SIZE = 20;
 
 const STATUSES: { value: ReportStatus; label: string }[] = [
   { value: 'ready', label: 'Gotowe' },
-  { value: 'processing', label: 'Przetwarzane' },
-  { value: 'error', label: 'Z błędem' },
+  // Te same nazwy co w StatusBadge.
+  { value: 'processing', label: 'Przetwarzanie' },
+  { value: 'error', label: 'Błąd' },
 ];
 
 type QueryKey = 'q' | 'group' | 'status' | 'page';
@@ -84,6 +85,22 @@ export class Reports {
   protected readonly summary = computed(() => {
     const n = this.service.totalCount();
     return `${n} ${plural(n, 'sprawozdanie', 'sprawozdania', 'sprawozdań')}`;
+  });
+
+  /** Tekst dla czytników ekranu po wczytaniu listy (zmiana filtrów, strony). */
+  protected readonly resultsStatus = computed(() => {
+    if (this.service.loading() || this.service.error()) {
+      return '';
+    }
+    if (this.service.reports().length) {
+      const pages = this.totalPages();
+      const page = pages > 1 ? `, strona ${this.currentPage()} z ${pages}` : '';
+      return `Znaleziono ${this.summary()}${page}.`;
+    }
+    if (this.service.totalCount() > 0) {
+      return 'Na tej stronie nic nie ma.';
+    }
+    return this.hasFilters() ? 'Brak wyników.' : '';
   });
 
   protected readonly actionError = signal<string | null>(null);

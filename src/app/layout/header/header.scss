@@ -41,17 +41,19 @@
     color: var(--color-primary-contrast);
     text-decoration: none;
     white-space: nowrap;
-    opacity: 0.85;
 
+    // Bez przygaszania (opacity) – biały tekst na tle nagłówka musi mieć min. 4.5:1.
     &:hover {
-      opacity: 1;
-      background: rgb(255 255 255 / 0.12);
+      background: rgb(255 255 255 / 0.1);
     }
 
+    // Aktywny link: tło, pogrubienie i podkreślenie (nie tylko kolor).
     &.active {
-      opacity: 1;
       font-weight: 600;
-      background: rgb(255 255 255 / 0.2);
+      text-decoration: underline;
+      text-decoration-thickness: 2px;
+      text-underline-offset: 0.35em;
+      background: rgb(255 255 255 / 0.15);
     }
   }
 }
